@@ -41,5 +41,10 @@ namespace MCServerLauncher.UI.View.Components
             get => SettingIcon.Icon;
             set => SettingIcon.Icon = value;
         }
+        public bool Status
+                    {
+            get => SettingSwitch.IsOn;
+            set => SettingSwitch.IsOn = value;
+        }
     }
 }
