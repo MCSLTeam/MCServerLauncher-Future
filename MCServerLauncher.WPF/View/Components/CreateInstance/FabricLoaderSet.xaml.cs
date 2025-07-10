@@ -4,7 +4,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -39,37 +38,8 @@ namespace MCServerLauncher.WPF.View.Components.CreateInstance
             FabricVersionComboBox.SelectionChanged += initialHandler2;
 
             // As you can see, we have to trigger it manually
-            MinecraftVersionComboBox.Items.Add("1");
-            MinecraftVersionComboBox.SelectedIndex = 0;
-            MinecraftVersionComboBox.ClearSelectedItems();
-            MinecraftVersionComboBox.Items.Clear();
-
-            MinecraftVersionComboBox.SelectionChanged -= initialHandler2;
-
-            MinecraftVersionComboBox.SelectionChanged += async (sender, args) =>
-            {
-                await Task.Delay(80);
-                if (!IsDisposed1)
-                {
-                    SetValue(IsFinished1Property, !(MinecraftVersionComboBox.SelectedIndex == -1));
-                }
-            };
-
-            FabricVersionComboBox.Items.Add("1");
-            FabricVersionComboBox.SelectedIndex = 0;
-            FabricVersionComboBox.ClearSelectedItems();
-            FabricVersionComboBox.Items.Clear();
-
-            FabricVersionComboBox.SelectionChanged -= initialHandler2;
-
-            FabricVersionComboBox.SelectionChanged += async (sender, args) =>
-            {
-                await Task.Delay(80);
-                if (!IsDisposed2)
-                {
-                    SetValue(IsFinished2Property, !(FabricVersionComboBox.SelectedIndex == -1));
-                }
-            };
+            VisualTreeHelper.InitStepState(MinecraftVersionComboBox);
+            VisualTreeHelper.InitStepState(FabricVersionComboBox);
 
             ToggleStableMinecraftVersionCheckBox.Checked += ToggleStableMinecraftVersion;
             ToggleStableMinecraftVersionCheckBox.Unchecked += ToggleStableMinecraftVersion;
