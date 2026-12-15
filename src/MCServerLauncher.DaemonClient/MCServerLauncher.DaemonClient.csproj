@@ -14,8 +14,8 @@
     </ItemGroup>
 
     <ItemGroup>
-      <PackageReference Include="TouchSocket" Version="4.2.17" />
-      <PackageReference Include="TouchSocket.Http" Version="4.2.17" />
+      <PackageReference Include="TouchSocket" Version="4.3.11" />
+      <PackageReference Include="TouchSocket.Http" Version="4.3.11" />
     </ItemGroup>
 
     <ItemGroup>
