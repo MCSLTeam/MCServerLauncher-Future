@@ -212,6 +212,13 @@
                         </DataTemplate>
                     </ui:GridView.Resources>
                 </ui:GridView>
+                <TextBlock x:Name="FilterEmptyState"
+                           Visibility="Collapsed"
+                           Style="{StaticResource SubtitleTextBlock}"
+                           Text="{Binding [Plugin_ExtensionCenter_MarketplaceEmpty], Source={x:Static i18n:Lang.Tr}}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Opacity="0.7" />
             </Grid>
 
             <!-- 详情视图 -->
@@ -373,18 +380,20 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Style="{StaticResource CaptionTextBlock}" VerticalAlignment="Center" Margin="0,0,8,0"
                                Text="{Binding [Plugin_ExtensionCenter_MarketplaceRegistryUrl], Source={x:Static i18n:Lang.Tr}}" />
                     <TextBox Grid.Column="1" x:Name="MarketplaceUrlBox" Margin="0,0,10,0" MaxWidth="320" MinWidth="160"
-                             VerticalAlignment="Center" />
+                             VerticalAlignment="Center" KeyDown="MarketplaceInput_KeyDown" />
                     <TextBox Grid.Column="2" x:Name="MarketplaceSearchBox" Width="220" MaxWidth="260" Margin="0,0,10,0"
+                             KeyDown="MarketplaceInput_KeyDown"
                              ui:ControlHelper.PlaceholderText="{Binding [Search], Source={x:Static i18n:Lang.Tr}}" />
-                    <Button Grid.Column="3" Margin="0,0,10,0" Click="MarketplaceSearch_Click">
+                    <Button Grid.Column="3" x:Name="MarketplaceSearchButton" Margin="0,0,10,0" Click="MarketplaceSearch_Click">
                         <ui:IconAndText Icon="{x:Static ui:SegoeFluentIcons.Search}"
                                         Content="{Binding [Plugin_ExtensionCenter_MarketplaceSearch], Source={x:Static i18n:Lang.Tr}}" />
                     </Button>
-                    <Button Grid.Column="4" Click="MarketplaceCheckUpdates_Click">
+                    <Button Grid.Column="4" x:Name="MarketplaceCheckUpdatesButton" Click="MarketplaceCheckUpdates_Click">
                         <ui:IconAndText Icon="{x:Static ui:SegoeFluentIcons.Sync}"
                                         Content="{Binding [Plugin_ExtensionCenter_MarketplaceCheckUpdates], Source={x:Static i18n:Lang.Tr}}" />
                     </Button>
@@ -446,8 +455,12 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
-                    <TextBlock x:Name="MarketplaceStatus" Style="{StaticResource CaptionTextBlock}" TextWrapping="Wrap"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <ui:ProgressRing x:Name="MarketplaceLoadingRing" IsActive="False" Visibility="Collapsed"
+                                         Width="28" Height="28" Margin="0,0,0,8" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="MarketplaceStatus" Style="{StaticResource CaptionTextBlock}" TextWrapping="Wrap"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Grid>
             </Grid>
         </Grid>

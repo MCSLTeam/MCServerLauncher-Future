@@ -1,3 +1,4 @@
+using InfoBarSeverity = iNKORE.UI.WPF.Modern.Controls.InfoBarSeverity;
 using MCServerLauncher.Common.Contracts.Audit;
 using MCServerLauncher.Common.Contracts.Files;
 using MCServerLauncher.Common.Contracts.Protocol;
@@ -19,6 +20,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace MCServerLauncher.WPF.View.Pages;
 
@@ -31,6 +33,7 @@ public partial class PluginExtensionCenterPage
     private DaemonClient.DaemonClient? _subscribedDaemon;
     private PluginExtensionCenterEntryViewModel? _detailEntry;
     private int _targetFilterIndex;
+    private bool _isMarketplaceBusy;
 
     public PluginExtensionCenterPage()
     {
@@ -94,6 +97,12 @@ public partial class PluginExtensionCenterPage
         foreach (var vm in source)
             FilteredEntries.Add(vm);
         ExtensionGrid.SelectedItems.Clear();
+        if (FilterEmptyState is not null)
+        {
+            FilterEmptyState.Visibility = Entries.Count > 0 && FilteredEntries.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RestoreEntries();
@@ -112,29 +121,31 @@ public partial class PluginExtensionCenterPage
         var reviewResult = _service.ReviewPackage(dialog.FileName);
         if (!reviewResult.Ok || reviewResult.Review is null)
         {
-            StatusText.Text = reviewResult.Diagnostics.Count > 0
+            var errorText = reviewResult.Diagnostics.Count > 0
                 ? string.Join(Environment.NewLine, reviewResult.Diagnostics.Take(6).Select(diagnostic => $"{diagnostic.Path}: {diagnostic.Message}"))
                 : $"{reviewResult.Code}: {reviewResult.Message}";
+            NotifyStatus(errorText, InfoBarSeverity.Error);
             return;
         }
 
         if (!ConfirmInstall(reviewResult.Review, dialog.SafeFileName))
         {
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_InstallCancelled"];
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_InstallCancelled"], InfoBarSeverity.Informational);
             return;
         }
 
         var result = _service.InstallReviewedPackage(reviewResult.Review);
         if (!result.Ok)
         {
-            StatusText.Text = result.Diagnostics.Count > 0
+            var errorText = result.Diagnostics.Count > 0
                 ? string.Join(Environment.NewLine, result.Diagnostics.Take(6).Select(diagnostic => $"{diagnostic.Path}: {diagnostic.Message}"))
                 : $"{result.Code}: {result.Message}";
+            NotifyStatus(errorText, InfoBarSeverity.Error);
             return;
         }
 
         RestoreEntries(result.Entry?.Id);
-        StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_InstallSuccess"];
+        NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_InstallSuccess"], InfoBarSeverity.Success);
     }
 
     private PluginExtensionCenterEntryViewModel? CurrentDetail => _detailEntry;
@@ -146,9 +157,11 @@ public partial class PluginExtensionCenterPage
 
         var removed = _service.Uninstall(selected.Entry.Id);
         RestoreEntries();
-        StatusText.Text = removed
-            ? Lang.Tr["Plugin_ExtensionCenter_RemoveSuccess"]
-            : Lang.Tr["Plugin_ExtensionCenter_RemoveMissing"];
+        NotifyStatus(
+            removed
+                ? Lang.Tr["Plugin_ExtensionCenter_RemoveSuccess"]
+                : Lang.Tr["Plugin_ExtensionCenter_RemoveMissing"],
+            removed ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
         ShowList();
     }
 
@@ -161,10 +174,41 @@ public partial class PluginExtensionCenterPage
 
     public ObservableCollection<PluginMarketplaceUpdateViewModel> MarketplaceUpdateItems { get; } = [];
 
+    private void NotifyStatus(string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    {
+        StatusText.Text = message;
+        Notification.Push(Lang.Tr["Plugin_ExtensionCenter_Title"], message, true, severity);
+    }
+
+    private void SetMarketplaceBusy(bool busy, string? status = null)
+    {
+        _isMarketplaceBusy = busy;
+        MarketplaceSearchButton.IsEnabled = !busy;
+        MarketplaceCheckUpdatesButton.IsEnabled = !busy;
+        MarketplaceLoadingRing.IsActive = busy;
+        MarketplaceLoadingRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (status is not null)
+            MarketplaceStatus.Text = status;
+    }
+
+    private void MarketplaceInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            MarketplaceSearch_Click(sender, new RoutedEventArgs());
+        }
+    }
+
     private async void MarketplaceCheckUpdates_Click(object sender, RoutedEventArgs e)
     {
+        if (_isMarketplaceBusy)
+            return;
+
         var url = MarketplaceUrlBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(url))
+        if (string.IsNullOrWhiteSpace(url) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceError"];
             return;
@@ -173,7 +217,6 @@ public partial class PluginExtensionCenterPage
         MarketplaceUpdateItems.Clear();
         MarketplaceList.Visibility = Visibility.Collapsed;
         UpdatesList.Visibility = Visibility.Visible;
-        MarketplaceStatus.Text = string.Empty;
 
         var entries = _service.List();
         if (entries.Count == 0)
@@ -182,6 +225,7 @@ public partial class PluginExtensionCenterPage
             return;
         }
 
+        SetMarketplaceBusy(true, Lang.Tr["Loading"]);
         try
         {
             var client = new PluginRegistryClient(url);
@@ -199,8 +243,9 @@ public partial class PluginExtensionCenterPage
                 }
             }
 
-            if (MarketplaceUpdateItems.Count == 0)
-                MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceNoUpdates"];
+            MarketplaceStatus.Text = MarketplaceUpdateItems.Count == 0
+                ? Lang.Tr["Plugin_ExtensionCenter_MarketplaceNoUpdates"]
+                : string.Empty;
         }
         catch (Exception exception) when (exception is PluginRegistryException or System.Net.Http.HttpRequestException or System.Threading.Tasks.TaskCanceledException)
         {
@@ -208,10 +253,16 @@ public partial class PluginExtensionCenterPage
             MarketplaceList.Visibility = Visibility.Visible;
             UpdatesList.Visibility = Visibility.Collapsed;
         }
+        finally
+        {
+            SetMarketplaceBusy(false);
+        }
     }
 
     private async void MarketplaceUpdate_Click(object sender, RoutedEventArgs e)
     {
+        if (_isMarketplaceBusy)
+            return;
         if ((sender as Button)?.Tag is not PluginMarketplaceUpdateViewModel update)
             return;
         await InstallMarketplaceUpdateAsync(update);
@@ -223,7 +274,7 @@ public partial class PluginExtensionCenterPage
         if (client is null)
             return;
 
-        MarketplaceStatus.Text = string.Empty;
+        SetMarketplaceBusy(true, Lang.Tr["Loading"]);
         try
         {
             var bytes = await client.DownloadVersionAsync(update.Id, update.LatestVersion).ConfigureAwait(true);
@@ -252,12 +303,17 @@ public partial class PluginExtensionCenterPage
             }
 
             MarketplaceUpdateItems.Remove(update);
+            MarketplaceStatus.Text = string.Empty;
             RestoreEntries(result.Entry?.Id);
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceInstalled"];
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_MarketplaceInstalled"], InfoBarSeverity.Success);
         }
         catch (Exception exception) when (exception is PluginRegistryException or System.Net.Http.HttpRequestException or System.Threading.Tasks.TaskCanceledException)
         {
             MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceError"] + " " + exception.Message;
+        }
+        finally
+        {
+            SetMarketplaceBusy(false);
         }
     }
 
@@ -279,6 +335,7 @@ public partial class PluginExtensionCenterPage
     {
         _detailEntry = null;
         ExtensionGrid.SelectedItems.Clear();
+        TrustRootsToggle.IsChecked = false;
         DetailView.Visibility = Visibility.Collapsed;
         BatchOperationBar.Visibility = Visibility.Collapsed;
         ListViewRoot.Visibility = Visibility.Collapsed;
@@ -287,12 +344,15 @@ public partial class PluginExtensionCenterPage
         MarketplaceRoot.Visibility = Visibility.Visible;
 
         MarketplaceUrlBox.Text = MarketplaceRegistryUrl;
-        if (MarketplaceItems.Count == 0)
+        if (MarketplaceItems.Count == 0 && !_isMarketplaceBusy)
             MarketplaceSearch_Click(this, new RoutedEventArgs());
     }
 
     private async void MarketplaceSearch_Click(object sender, RoutedEventArgs e)
     {
+        if (_isMarketplaceBusy)
+            return;
+
         var url = MarketplaceUrlBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(url))
             return;
@@ -305,8 +365,10 @@ public partial class PluginExtensionCenterPage
 
         SettingsManager.SaveSetting("App.PluginRegistryUrl", url);
         var query = MarketplaceSearchBox.Text.Trim();
-        MarketplaceStatus.Text = string.Empty;
+        UpdatesList.Visibility = Visibility.Collapsed;
+        MarketplaceList.Visibility = Visibility.Visible;
         MarketplaceItems.Clear();
+        SetMarketplaceBusy(true, Lang.Tr["Loading"]);
 
         try
         {
@@ -316,12 +378,17 @@ public partial class PluginExtensionCenterPage
             foreach (var plugin in plugins)
                 MarketplaceItems.Add(new PluginMarketplaceItemViewModel(plugin));
 
-            if (MarketplaceItems.Count == 0)
-                MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceEmpty"];
+            MarketplaceStatus.Text = MarketplaceItems.Count == 0
+                ? Lang.Tr["Plugin_ExtensionCenter_MarketplaceEmpty"]
+                : string.Empty;
         }
         catch (Exception exception) when (exception is PluginRegistryException or System.Net.Http.HttpRequestException or System.Threading.Tasks.TaskCanceledException)
         {
             MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceError"] + " " + exception.Message;
+        }
+        finally
+        {
+            SetMarketplaceBusy(false);
         }
     }
 
@@ -332,6 +399,8 @@ public partial class PluginExtensionCenterPage
 
     private async void MarketplaceInstall_Click(object sender, RoutedEventArgs e)
     {
+        if (_isMarketplaceBusy)
+            return;
         if ((sender as Button)?.Tag is not PluginMarketplaceItemViewModel item)
             return;
         await InstallMarketplaceItemAsync(item, item.LatestVersion);
@@ -380,7 +449,7 @@ public partial class PluginExtensionCenterPage
             return;
         }
 
-        MarketplaceStatus.Text = string.Empty;
+        SetMarketplaceBusy(true, Lang.Tr["Loading"]);
         try
         {
             var bytes = await client.DownloadVersionAsync(item.Id, version).ConfigureAwait(true);
@@ -415,15 +484,20 @@ public partial class PluginExtensionCenterPage
                 return;
             }
 
+            MarketplaceStatus.Text = string.Empty;
             RestoreEntries(result.Entry?.Id);
             MarketplaceToggle.IsChecked = false;
             MarketplaceRoot.Visibility = Visibility.Collapsed;
             ShowList();
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceInstalled"];
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_MarketplaceInstalled"], InfoBarSeverity.Success);
         }
         catch (Exception exception) when (exception is PluginRegistryException or System.Net.Http.HttpRequestException or System.Threading.Tasks.TaskCanceledException)
         {
             MarketplaceStatus.Text = Lang.Tr["Plugin_ExtensionCenter_MarketplaceError"] + " " + exception.Message;
+        }
+        finally
+        {
+            SetMarketplaceBusy(false);
         }
     }
 
@@ -507,6 +581,7 @@ public partial class PluginExtensionCenterPage
     {
         _detailEntry = null;
         ExtensionGrid.SelectedItems.Clear();
+        MarketplaceToggle.IsChecked = false;
         DetailView.Visibility = Visibility.Collapsed;
         BatchOperationBar.Visibility = Visibility.Collapsed;
         ListViewRoot.Visibility = Visibility.Collapsed;
@@ -529,11 +604,22 @@ public partial class PluginExtensionCenterPage
     {
         var publisher = TrustRootPublisherBox.Text.Trim();
         var keyId = TrustRootKeyIdBox.Text.Trim();
-        var spkiBase64 = TrustRootSpkiBox.Text.Trim().Replace("\n", "").Replace(" ", "");
+        var spkiBase64 = TrustRootSpkiBox.Text.Trim().Replace("\r", "").Replace("\n", "").Replace(" ", "");
+        if (string.IsNullOrWhiteSpace(publisher) || string.IsNullOrWhiteSpace(keyId) || string.IsNullOrWhiteSpace(spkiBase64))
+        {
+            TrustRootStatus.Text = Lang.Tr["Plugin_ExtensionCenter_TrustRootInvalid"];
+            return;
+        }
+
         byte[] spki;
         try
         {
             spki = Convert.FromBase64String(spkiBase64);
+            if (spki.Length == 0)
+            {
+                TrustRootStatus.Text = Lang.Tr["Plugin_ExtensionCenter_TrustRootInvalid"];
+                return;
+            }
         }
         catch (Exception exception) when (exception is FormatException or ArgumentNullException)
         {
@@ -563,7 +649,7 @@ public partial class PluginExtensionCenterPage
         if (CurrentDetail is not { } selected)
             return;
 
-        await DeployDaemonBundleAsync(selected.Entry).ConfigureAwait(false);
+        await DeployDaemonBundleAsync(selected.Entry);
     }
 
     private async void EnableDaemon_Click(object sender, RoutedEventArgs e)
@@ -571,7 +657,7 @@ public partial class PluginExtensionCenterPage
         if (CurrentDetail is not { } selected)
             return;
 
-        await SetDaemonBundleEnabledAsync(selected.Entry, enabled: true).ConfigureAwait(false);
+        await SetDaemonBundleEnabledAsync(selected.Entry, enabled: true);
     }
 
     private async void DisableDaemon_Click(object sender, RoutedEventArgs e)
@@ -579,7 +665,7 @@ public partial class PluginExtensionCenterPage
         if (CurrentDetail is not { } selected)
             return;
 
-        await SetDaemonBundleEnabledAsync(selected.Entry, enabled: false).ConfigureAwait(false);
+        await SetDaemonBundleEnabledAsync(selected.Entry, enabled: false);
     }
 
     private async void RequestDaemonRestart_Click(object sender, RoutedEventArgs e)
@@ -587,7 +673,7 @@ public partial class PluginExtensionCenterPage
         if (CurrentDetail is not { } selected)
             return;
 
-        await RequestDaemonShutdownAsync(selected.Entry).ConfigureAwait(false);
+        await RequestDaemonShutdownAsync(selected.Entry);
     }
 
     private async void RemoveDaemon_Click(object sender, RoutedEventArgs e)
@@ -595,7 +681,7 @@ public partial class PluginExtensionCenterPage
         if (CurrentDetail is not { } selected)
             return;
 
-        await RemoveDaemonBundleAsync(selected.Entry).ConfigureAwait(false);
+        await RemoveDaemonBundleAsync(selected.Entry);
     }
 
     private void ExtensionGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -653,6 +739,8 @@ public partial class PluginExtensionCenterPage
         _detailEntry = vm;
         ExtensionGrid.SelectedItems.Clear();
         ExtensionGrid.SelectedItems.Add(vm);
+        MarketplaceToggle.IsChecked = false;
+        TrustRootsToggle.IsChecked = false;
         ListViewRoot.Visibility = Visibility.Collapsed;
         DetailView.Visibility = Visibility.Visible;
         EmptyState.Visibility = Visibility.Collapsed;
@@ -667,16 +755,23 @@ public partial class PluginExtensionCenterPage
     {
         _detailEntry = null;
         ExtensionGrid.SelectedItems.Clear();
+        MarketplaceToggle.IsChecked = false;
+        TrustRootsToggle.IsChecked = false;
         DetailView.Visibility = Visibility.Collapsed;
         BatchOperationBar.Visibility = Visibility.Collapsed;
         MarketplaceRoot.Visibility = Visibility.Collapsed;
         TrustRootsRoot.Visibility = Visibility.Collapsed;
-        if (FilteredEntries.Count == 0)
+        if (Entries.Count == 0)
+        {
             ShowEmpty();
+        }
         else
         {
             ListViewRoot.Visibility = Visibility.Visible;
             EmptyState.Visibility = Visibility.Collapsed;
+            FilterEmptyState.Visibility = FilteredEntries.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
     }
 
@@ -684,6 +779,8 @@ public partial class PluginExtensionCenterPage
     {
         _detailEntry = null;
         ExtensionGrid.SelectedItems.Clear();
+        MarketplaceToggle.IsChecked = false;
+        TrustRootsToggle.IsChecked = false;
         DetailView.Visibility = Visibility.Collapsed;
         BatchOperationBar.Visibility = Visibility.Collapsed;
         ListViewRoot.Visibility = Visibility.Collapsed;
@@ -739,18 +836,15 @@ public partial class PluginExtensionCenterPage
         var fail = 0;
         foreach (var vm in selected)
         {
-            try
-            {
-                await DeployDaemonBundleAsync(vm.Entry).ConfigureAwait(false);
+            if (await DeployDaemonBundleAsync(vm.Entry))
                 success++;
-            }
-            catch
-            {
+            else
                 fail++;
-            }
         }
 
-        StatusText.Text = string.Format(Lang.Tr["BatchOperationResult"], success, fail);
+        NotifyStatus(
+            string.Format(Lang.Tr["BatchOperationResult"], success, fail),
+            fail == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
         ExtensionGrid.SelectedItems.Clear();
         ShowList();
     }
@@ -769,48 +863,52 @@ public partial class PluginExtensionCenterPage
         }
 
         RestoreEntries();
-        StatusText.Text = string.Format(Lang.Tr["BatchOperationResult"], success, fail);
+        NotifyStatus(
+            string.Format(Lang.Tr["BatchOperationResult"], success, fail),
+            fail == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
         ShowList();
     }
 
     private async void CardDeployDaemon_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
-            await DeployDaemonBundleAsync(vm.Entry).ConfigureAwait(false);
+            await DeployDaemonBundleAsync(vm.Entry);
     }
 
     private async void CardEnableDaemon_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
-            await SetDaemonBundleEnabledAsync(vm.Entry, enabled: true).ConfigureAwait(false);
+            await SetDaemonBundleEnabledAsync(vm.Entry, enabled: true);
     }
 
     private async void CardDisableDaemon_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
-            await SetDaemonBundleEnabledAsync(vm.Entry, enabled: false).ConfigureAwait(false);
+            await SetDaemonBundleEnabledAsync(vm.Entry, enabled: false);
     }
 
     private async void CardRequestDaemonRestart_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
-            await RequestDaemonShutdownAsync(vm.Entry).ConfigureAwait(false);
+            await RequestDaemonShutdownAsync(vm.Entry);
     }
 
     private async void CardRemoveDaemon_Click(object sender, RoutedEventArgs e)
     {
         if (sender is MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
-            await RemoveDaemonBundleAsync(vm.Entry).ConfigureAwait(false);
+            await RemoveDaemonBundleAsync(vm.Entry);
     }
 
     private void CardRemoveClient_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: PluginExtensionCenterEntryViewModel vm })
             return;
-        if (_service.Uninstall(vm.Entry.Id))
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_RemoveSuccess"];
-        else
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_RemoveMissing"];
+        var removed = _service.Uninstall(vm.Entry.Id);
+        NotifyStatus(
+            removed
+                ? Lang.Tr["Plugin_ExtensionCenter_RemoveSuccess"]
+                : Lang.Tr["Plugin_ExtensionCenter_RemoveMissing"],
+            removed ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
         RestoreEntries();
     }
 
@@ -1096,23 +1194,23 @@ public partial class PluginExtensionCenterPage
             : string.Join(Environment.NewLine, dispatched.Diagnostics.Select(diagnostic => diagnostic.Message));
     }
 
-    private async Task DeployDaemonBundleAsync(PluginClientExtensionCacheEntry entry)
+    private async Task<bool> DeployDaemonBundleAsync(PluginClientExtensionCacheEntry entry)
     {
         var daemonBundle = entry.DeploymentPlan.Daemon?.Plugin;
         if (daemonBundle is null)
-            return;
+            return false;
 
         var daemon = GetReadyDaemon();
         if (daemon is null)
         {
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"];
-            return;
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"], InfoBarSeverity.Warning);
+            return false;
         }
 
         if (!entry.CachedFiles.TryGetValue(daemonBundle.Path, out var cachedBundlePath) || !File.Exists(cachedBundlePath))
         {
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_DaemonBundleMissing"];
-            return;
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_DaemonBundleMissing"], InfoBarSeverity.Error);
+            return false;
         }
 
         SetDeploymentButtons(enabled: false);
@@ -1122,8 +1220,8 @@ public partial class PluginExtensionCenterPage
             var actualHash = await Sha256FileAsync(cachedBundlePath, CancellationToken.None).ConfigureAwait(false);
             if (!StringComparer.Ordinal.Equals(actualHash, daemonBundle.Sha256))
             {
-                await Dispatcher.InvokeAsync(() => StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_DaemonBundleHashMismatch"]);
-                return;
+                await Dispatcher.InvokeAsync(() => NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_DaemonBundleHashMismatch"], InfoBarSeverity.Error));
+                return false;
             }
 
             var uploadPath = $"caches/uploads/extensions/{entry.Id}-{entry.Version}.zip";
@@ -1135,11 +1233,13 @@ public partial class PluginExtensionCenterPage
                 throw DaemonErrorLocalization.ToException(deployError!);
 
             var result = deployed.Unwrap();
-            await Dispatcher.InvokeAsync(() => StatusText.Text = FormatDeploymentResult(result));
+            await Dispatcher.InvokeAsync(() => NotifyStatus(FormatDeploymentResult(result), InfoBarSeverity.Success));
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
-            await Dispatcher.InvokeAsync(() => StatusText.Text = exception.Message);
+            await Dispatcher.InvokeAsync(() => NotifyStatus(exception.Message, InfoBarSeverity.Error));
+            return false;
         }
         finally
         {
@@ -1155,7 +1255,7 @@ public partial class PluginExtensionCenterPage
         var daemon = GetReadyDaemon();
         if (daemon is null)
         {
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"];
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"], InfoBarSeverity.Warning);
             return;
         }
 
@@ -1172,11 +1272,11 @@ public partial class PluginExtensionCenterPage
                 throw DaemonErrorLocalization.ToException(error!);
 
             var result = changed.Unwrap();
-            await Dispatcher.InvokeAsync(() => StatusText.Text = FormatDeploymentResult(result));
+            await Dispatcher.InvokeAsync(() => NotifyStatus(FormatDeploymentResult(result), InfoBarSeverity.Success));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
-            await Dispatcher.InvokeAsync(() => StatusText.Text = exception.Message);
+            await Dispatcher.InvokeAsync(() => NotifyStatus(exception.Message, InfoBarSeverity.Error));
         }
         finally
         {
@@ -1192,7 +1292,7 @@ public partial class PluginExtensionCenterPage
         var daemon = GetReadyDaemon();
         if (daemon is null)
         {
-            StatusText.Text = Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"];
+            NotifyStatus(Lang.Tr["Plugin_ExtensionCenter_DaemonUnavailable"], InfoBarSeverity.Warning);
             return;
         }
 
@@ -1207,11 +1307,11 @@ public partial class PluginExtensionCenterPage
                 throw DaemonErrorLocalization.ToException(removeError!);
 
             var result = removed.Unwrap();
-            await Dispatcher.InvokeAsync(() => StatusText.Text = FormatDeploymentResult(result));
+            await Dispatcher.InvokeAsync(() => NotifyStatus(FormatDeploymentResult(result), InfoBarSeverity.Success));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
-            await Dispatcher.InvokeAsync(() => StatusText.Text = exception.Message);
+            await Dispatcher.InvokeAsync(() => NotifyStatus(exception.Message, InfoBarSeverity.Error));
         }
         finally
         {
