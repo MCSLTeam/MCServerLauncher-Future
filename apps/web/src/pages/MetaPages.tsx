@@ -2,7 +2,7 @@ import { ExternalLink, Languages, Palette, RotateCcw, Shield, Terminal } from "l
 
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from "@mcslteam/mcsl-locales";
 import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
-import { Button, Card, ListBox, PageHeader, Select } from "@mcslteam/mcsl-ui-kit";
+import { Button, Card, ListBox, Select } from "@mcslteam/mcsl-ui-kit";
 
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
@@ -12,8 +12,6 @@ export function SettingsPage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("settings.title")} />
-
       {/* WPF-aligned grouped SettingCard layout */}
       <div className="space-y-3">
         <h2 className="text-sm font-semibold text-[var(--muted)]">
@@ -108,8 +106,6 @@ export function HelpPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title={t("help.title")} />
-
       <Card className="flex-row items-center gap-4 p-6">
         <img src="/logo.svg" alt="MCSL Future" className="h-12 w-12 shrink-0" />
         <div className="min-w-0">

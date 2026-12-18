@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Plus, RefreshCw, Server, Trash2, Wifi } from "lucide-react";
 
-import { Badge, Button, Card, EmptyState, Input, Label, PageHeader } from "@mcslteam/mcsl-ui-kit";
+import { Badge, Button, Card, EmptyState, Input, Label } from "@mcslteam/mcsl-ui-kit";
 
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
@@ -43,8 +43,6 @@ export function DaemonsPage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("daemons.title")} />
-
       {/* WPF-aligned Filter Bar */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="w-56">

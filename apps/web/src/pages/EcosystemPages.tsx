@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 
-import { Badge, Button, Card, EmptyState, Input, PageHeader } from "@mcslteam/mcsl-ui-kit";
+import { Badge, Button, Card, EmptyState, Input } from "@mcslteam/mcsl-ui-kit";
 
 import type { WebhookRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -16,31 +16,27 @@ export function DownloadsPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader
-        title={t("downloads.title")}
-        actions={
-          <Button size="sm" disabled>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {t("action.refresh")}
-          </Button>
-        }
-      />
-
       {/* WPF-aligned Resource Download Provider Bar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs font-medium text-[var(--muted)]">
-          {t("downloads.provider.label")}:
-        </span>
-        {DOWNLOAD_PROVIDERS.map((name) => (
-          <Button
-            key={name}
-            size="sm"
-            variant={provider === name ? "primary" : "ghost"}
-            onClick={() => setProvider(name)}
-          >
-            {name}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs font-medium text-[var(--muted)]">
+            {t("downloads.provider.label")}:
+          </span>
+          {DOWNLOAD_PROVIDERS.map((name) => (
+            <Button
+              key={name}
+              size="sm"
+              variant={provider === name ? "primary" : "ghost"}
+              onClick={() => setProvider(name)}
+            >
+              {name}
+            </Button>
+          ))}
+        </div>
+        <Button size="sm" disabled>
+          <RefreshCw className="h-3.5 w-3.5" />
+          {t("action.refresh")}
+        </Button>
       </div>
 
       <AnimatePresence mode="wait">
@@ -103,34 +99,30 @@ export function ExtensionsPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader
-        title={t("extensions.title")}
-        actions={
-          <Button size="sm" onClick={() => void refresh()} disabled={connState !== "connected"}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {t("action.refresh")}
-          </Button>
-        }
-      />
-
       {/* WPF-aligned Extension Center Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
-        {(
-          [
-            ["installed", "extensions.tab.installed"],
-            ["webhooks", "extensions.tab.webhooks"],
-            ["marketplace", "extensions.tab.marketplace"],
-          ] as const
-        ).map(([id, labelKey]) => (
-          <Button
-            key={id}
-            size="sm"
-            variant={tab === id ? "primary" : "ghost"}
-            onClick={() => setTab(id)}
-          >
-            {t(labelKey)}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["installed", "extensions.tab.installed"],
+              ["webhooks", "extensions.tab.webhooks"],
+              ["marketplace", "extensions.tab.marketplace"],
+            ] as const
+          ).map(([id, labelKey]) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={tab === id ? "primary" : "ghost"}
+              onClick={() => setTab(id)}
+            >
+              {t(labelKey)}
+            </Button>
+          ))}
+        </div>
+        <Button size="sm" onClick={() => void refresh()} disabled={connState !== "connected"}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          {t("action.refresh")}
+        </Button>
       </div>
 
       <AnimatePresence mode="wait">

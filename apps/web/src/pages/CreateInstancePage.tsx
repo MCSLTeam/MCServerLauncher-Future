@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 
-import { Button, Card, Input, ListBox, PageHeader, Select } from "@mcslteam/mcsl-ui-kit";
+import { Button, Card, Input, ListBox, Select } from "@mcslteam/mcsl-ui-kit";
 
 import type { RuntimeRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -70,8 +70,6 @@ export function CreateInstancePage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title={t("create.title")} />
-
       <div className="flex flex-wrap gap-2">
         {(
           [

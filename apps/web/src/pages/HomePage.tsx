@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Megaphone, Activity, PlusCircle } from "lucide-react";
 
 import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
-import { Button, Card, EmptyState, PageHeader } from "@mcslteam/mcsl-ui-kit";
+import { Button, Card, EmptyState } from "@mcslteam/mcsl-ui-kit";
 
 import type { AuditEntry, MonitoringSnapshot, OperationRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -45,8 +45,6 @@ export function HomePage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("home.title")} />
-
       {/* WPF-aligned Announcement Card */}
       <Card className="gap-2 p-6">
         <div className="flex items-center gap-2 text-sm font-semibold">

@@ -10,7 +10,6 @@ import {
   EmptyState,
   Input,
   ListBox,
-  PageHeader,
   Select,
 } from "@mcslteam/mcsl-ui-kit";
 
@@ -64,18 +63,6 @@ export function InstancesPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader
-        title={t("instances.title")}
-        actions={
-          <Link to="/create">
-            <Button variant="primary" size="sm">
-              <PlusCircle className="h-4 w-4" />
-              {t("nav.create")}
-            </Button>
-          </Link>
-        }
-      />
-
       {/* WPF-aligned Filter Bar */}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <div className="w-40">
@@ -132,6 +119,12 @@ export function InstancesPage() {
           <RefreshCw className="h-3.5 w-3.5" />
           {t("action.refresh")}
         </Button>
+        <Link to="/create">
+          <Button variant="primary" size="sm">
+            <PlusCircle className="h-4 w-4" />
+            {t("nav.create")}
+          </Button>
+        </Link>
       </div>
 
       {/* WPF-aligned Instance Card Grid */}
