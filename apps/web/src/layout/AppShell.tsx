@@ -331,25 +331,37 @@ export function AppShell() {
                   {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
                     const active = isPathActive(to, end);
                     return (
-                      <Button
-                        key={to}
-                        size="sm"
-                        variant={active ? "primary" : "ghost"}
-                        onClick={() => handleNavigate(to)}
-                        className="flex-1 rounded-full"
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate text-xs">{t(labelKey)}</span>
-                      </Button>
+                      <div key={to} className="relative flex flex-1">
+                        {active && (
+                          <motion.span
+                            layoutId="mobile-nav-active-pill"
+                            transition={{ duration: 0.3, ease: WINUI_EASE }}
+                            className="pointer-events-none absolute inset-0 rounded-full bg-[#22E8B5]/80 backdrop-blur-md"
+                          />
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleNavigate(to)}
+                          className={`relative z-10 flex-1 rounded-full ${
+                            active ? "font-semibold text-[#052e23]" : ""
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate text-xs">{t(labelKey)}</span>
+                        </Button>
+                      </div>
                     );
                   })}
                   <Button
                     size="sm"
-                    variant={mobileOpen ? "primary" : "ghost"}
+                    variant="ghost"
                     isIconOnly
                     onClick={() => setMobileOpen((v) => !v)}
                     title={t("nav.expand")}
-                    className="rounded-full"
+                    className={`rounded-full ${
+                      mobileOpen ? "bg-[#22E8B5]/80 text-[#052e23] backdrop-blur-md" : ""
+                    }`}
                   >
                     {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
                   </Button>
