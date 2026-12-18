@@ -230,15 +230,11 @@ export function FirstSetupPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <Checkbox
-                      isSelected={accepted}
-                      onChange={setAccepted}
-                      className="flex-row items-center gap-2.5"
-                    >
-                      <Checkbox.Control>
-                        <Checkbox.Indicator />
-                      </Checkbox.Control>
-                      <Checkbox.Content>
+                    <Checkbox isSelected={accepted} onChange={setAccepted}>
+                      <Checkbox.Content className="flex items-center gap-2.5">
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
                         <Label>{t("setup.eula_accept")}</Label>
                       </Checkbox.Content>
                     </Checkbox>

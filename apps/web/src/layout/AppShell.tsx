@@ -176,11 +176,11 @@ export function AppShell() {
       <motion.aside
         initial={false}
         animate={{ width: sidebarCollapsed ? 56 : 240 }}
-        transition={{ duration: 0.2, ease: WINUI_EASE }}
+        transition={{ duration: 0.24, ease: WINUI_EASE }}
         className="hidden shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex"
       >
         <div
-          className={`flex shrink-0 items-center border-b border-[var(--border)] ${
+          className={`flex shrink-0 items-center border-b border-[var(--border)] transition-all duration-200 ${
             sidebarCollapsed ? "flex-col gap-2 px-1.5 py-2.5" : "h-14 justify-between gap-2 px-3"
           }`}
         >
@@ -188,7 +188,14 @@ export function AppShell() {
             <>
               <div className="flex min-w-0 items-center gap-2.5">
                 <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
-                <span className="truncate text-base font-bold tracking-tight">MCSL</span>
+                <motion.span
+                  initial={{ opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  className="truncate text-base font-bold tracking-tight"
+                >
+                  MCSL
+                </motion.span>
               </div>
               <Button
                 variant="ghost"
@@ -226,10 +233,20 @@ export function AppShell() {
                 isIconOnly={sidebarCollapsed}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={sidebarCollapsed ? "mx-auto" : "w-full justify-start"}
+                className={`overflow-hidden ${sidebarCollapsed ? "mx-auto" : "w-full justify-start"}`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
+                <motion.span
+                  initial={false}
+                  animate={{
+                    opacity: sidebarCollapsed ? 0 : 1,
+                    width: sidebarCollapsed ? 0 : "auto",
+                  }}
+                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  className={`truncate whitespace-nowrap ${sidebarCollapsed ? "hidden" : ""}`}
+                >
+                  {t(labelKey)}
+                </motion.span>
               </Button>
             );
           })}
@@ -249,35 +266,23 @@ export function AppShell() {
                 isIconOnly={sidebarCollapsed}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={sidebarCollapsed ? "mx-auto" : "w-full justify-start"}
+                className={`overflow-hidden ${sidebarCollapsed ? "mx-auto" : "w-full justify-start"}`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
+                <motion.span
+                  initial={false}
+                  animate={{
+                    opacity: sidebarCollapsed ? 0 : 1,
+                    width: sidebarCollapsed ? 0 : "auto",
+                  }}
+                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  className={`truncate whitespace-nowrap ${sidebarCollapsed ? "hidden" : ""}`}
+                >
+                  {t(labelKey)}
+                </motion.span>
               </Button>
             );
           })}
-
-          <div
-            className={`flex items-center gap-1 pt-1 ${
-              sidebarCollapsed ? "justify-center" : "justify-end"
-            }`}
-          >
-            {!sidebarCollapsed && (
-              <Button variant="ghost" size="sm" onClick={toggleLocale}>
-                <Languages className="h-3.5 w-3.5 shrink-0" />
-                <span>{LOCALE_LABELS[locale]}</span>
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              isIconOnly
-              onClick={toggleDark}
-              title={t("settings.theme")}
-            >
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
-          </div>
         </div>
       </motion.aside>
 

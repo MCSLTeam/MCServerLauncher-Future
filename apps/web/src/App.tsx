@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
@@ -19,10 +19,28 @@ export function App() {
   const setupDone = useUiStore((s) => s.setupDone);
   const dark = useUiStore((s) => s.dark);
   const locale = useUiStore((s) => s.locale);
+  const hasMountedTheme = useRef(false);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    const applyTheme = () => {
+      document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    };
+
+    if (!hasMountedTheme.current) {
+      hasMountedTheme.current = true;
+      applyTheme();
+      return;
+    }
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => unknown;
+    };
+    if (typeof doc.startViewTransition === "function") {
+      doc.startViewTransition(applyTheme);
+    } else {
+      applyTheme();
+    }
   }, [dark]);
 
   useEffect(() => {
