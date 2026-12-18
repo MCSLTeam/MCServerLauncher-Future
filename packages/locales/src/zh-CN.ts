@@ -162,7 +162,7 @@ export const zhCN: Messages = {
   "setup.step.language": "选择语言",
   "setup.step.daemon": "连接节点",
   "setup.welcome_body": "高速、现代、单文件零依赖的 Minecraft 与通用控制台服务器管理套件。",
-  "setup.eula_body": "继续使用即表示你知悉核心程序采用 AGPL-3.0-only、SDK/协议包采用 Apache-2.0 许可，并承诺遵守 Minecraft EULA。",
+  "setup.eula_body": "请仔细阅读上方协议条款，若无法加载请点击右侧链接在新窗口查看：",
   "setup.eula_accept": "我已阅读并同意上述条款",
   "setup.language_body": "选择你的首选界面语言。",
   "setup.daemon_body": "可选立即连接本地或远程 mcsl-daemon 节点，后续随时可在“节点管理”中修改。",

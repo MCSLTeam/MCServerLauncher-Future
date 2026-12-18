@@ -160,7 +160,7 @@ export const enUS = {
   "setup.step.language": "Language",
   "setup.step.daemon": "Daemon",
   "setup.welcome_body": "A fast, modern, single-binary control plane for Minecraft and general console servers.",
-  "setup.eula_body": "By continuing, you acknowledge the AGPL-3.0-only license for core applications, Apache-2.0 for SDK/protocol libraries, and your responsibility to comply with Minecraft's EULA.",
+  "setup.eula_body": "Please review the terms above. If the page does not load, open it in a new tab:",
   "setup.eula_accept": "I understand and accept the terms",
   "setup.language_body": "Choose your preferred interface language.",
   "setup.daemon_body": "Optionally connect to your local or remote mcsl-daemon now. You can change this anytime in Daemons.",
