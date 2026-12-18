@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use axum::extract::ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, RawQuery, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri, header};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use mcsl_protocol::PROTOCOL_VERSION;
+use rust_embed::Embed;
 use serde_json::json;
 use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Message as TungMsg;
@@ -39,14 +40,69 @@ impl ClientState {
     }
 }
 
-/// Build the Axum [`Router`] for `mcsl-client`.
+#[derive(Embed)]
+#[folder = "../../apps/web/dist"]
+struct WebAssets;
+
+/// Build the Axum [`Router`] for `mcsl-client`, embedding `apps/web/dist` via `rust-embed`.
 pub fn build_router(state: Arc<ClientState>) -> Router {
     Router::new()
-        .route("/", get(root_info))
         .route("/info", get(root_info))
         .route("/api/client/nodes", get(list_nodes))
         .route("/proxy/{daemon_id}/api/v2", get(ws_proxy))
+        .fallback(serve_static)
         .with_state(state)
+}
+
+fn content_type_for(path: &str) -> &'static str {
+    if path.ends_with(".html") {
+        "text/html; charset=utf-8"
+    } else if path.ends_with(".js") || path.ends_with(".mjs") {
+        "text/javascript; charset=utf-8"
+    } else if path.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else if path.ends_with(".svg") {
+        "image/svg+xml"
+    } else if path.ends_with(".png") {
+        "image/png"
+    } else if path.ends_with(".json") {
+        "application/json"
+    } else if path.ends_with(".woff2") {
+        "font/woff2"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+async fn serve_static(uri: Uri) -> impl IntoResponse {
+    let raw = uri.path().trim_start_matches('/');
+    let path = if raw.is_empty() { "index.html" } else { raw };
+
+    // Do not fall back to SPA index.html for unknown API/proxy paths.
+    if path.starts_with("api/") || path.starts_with("proxy/") {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
+
+    if let Some(file) = WebAssets::get(path) {
+        return (
+            [(header::CONTENT_TYPE, content_type_for(path))],
+            file.data.into_owned(),
+        )
+            .into_response();
+    }
+
+    match WebAssets::get("index.html") {
+        Some(index) => (
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            index.data.into_owned(),
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            "Embedded WebUI not built (run pnpm --filter @mcslteam/mcsl-web build)",
+        )
+            .into_response(),
+    }
 }
 
 async fn root_info(State(state): State<Arc<ClientState>>) -> impl IntoResponse {
