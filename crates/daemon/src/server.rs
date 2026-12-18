@@ -1,0 +1,105 @@
+//! Axum HTTP metadata endpoints and `/api/v2` WebSocket transport for `mcsl-daemon`.
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::{Json, Router};
+use mcsl_protocol::PROTOCOL_VERSION;
+use mcsl_protocol::frame::{DEFAULT_MAX_CHUNK_SIZE, decode_frame};
+use serde_json::json;
+use tracing::{debug, warn};
+
+use crate::dispatcher::{DaemonState, dispatch_text, now_ms};
+use crate::scheduler::{Lane, LaneCapacities, OutboundFrame, channel};
+
+/// Build the Axum [`Router`] exposing `/`, `/info`, and `/api/v2`.
+pub fn build_router(state: Arc<DaemonState>) -> Router {
+    Router::new()
+        .route("/", get(root_info))
+        .route("/info", get(root_info))
+        .route("/api/v2", get(ws_upgrade))
+        .with_state(state)
+}
+
+async fn root_info(State(state): State<Arc<DaemonState>>) -> impl IntoResponse {
+    Json(json!({
+        "service": "mcsl-daemon",
+        "node_id": state.node_id,
+        "protocol_version": PROTOCOL_VERSION,
+        "start_timestamp": state.start_timestamp_ms,
+        "server_time": now_ms(),
+        "ws_endpoint": "/api/v2",
+    }))
+}
+
+async fn ws_upgrade(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<DaemonState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_socket(socket, state))
+}
+
+async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>) {
+    let (tx, mut rx) = channel(LaneCapacities::default());
+
+    loop {
+        tokio::select! {
+            maybe_out = rx.recv() => {
+                match maybe_out {
+                    Some(OutboundFrame::Text(text)) => {
+                        if socket.send(Message::Text(text.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(OutboundFrame::Binary(bytes)) => {
+                        if socket.send(Message::Binary(bytes.into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    None => break,
+                }
+            }
+            maybe_in = socket.recv() => {
+                match maybe_in {
+                    Some(Ok(Message::Text(text))) => {
+                        let response = dispatch_text(&state, &text);
+                        if tx.try_send(Lane::P0, OutboundFrame::Text(response)).is_err() {
+                            warn!("closing slow /api/v2 WebSocket client due to P0 backpressure");
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Binary(bytes))) => {
+                        match decode_frame(&bytes, DEFAULT_MAX_CHUNK_SIZE) {
+                            Ok(frame) => {
+                                debug!(
+                                    kind = ?frame.header.kind,
+                                    session_id = %frame.header.session_id,
+                                    offset = frame.header.offset,
+                                    len = frame.payload.len(),
+                                    "received valid MFP v2 binary frame"
+                                );
+                            }
+                            Err(err) => {
+                                warn!(error = %err, "rejected invalid MFP v2 binary frame");
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Ping(payload))) => {
+                        if socket.send(Message::Pong(payload)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Pong(_))) => {}
+                    Some(Err(err)) => {
+                        debug!(error = %err, "WebSocket receive error");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
