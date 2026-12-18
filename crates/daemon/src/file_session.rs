@@ -3,11 +3,11 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use mcsl_protocol::frame::DEFAULT_MAX_CHUNK_SIZE;
+use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, encode_frame};
 use mcsl_protocol::rpc::{
     DaemonErrorKind, FileUploadAckNotification, JsonRpcErrorData, RpcErrorObject,
     daemon_error_code, error_code,
@@ -22,9 +22,16 @@ struct UploadSession {
     file: File,
 }
 
-/// Manages active chunked upload sessions for `mcsl-daemon`.
+struct DownloadSession {
+    file: File,
+    total_size: u64,
+    max_chunk_size: usize,
+}
+
+/// Manages active chunked upload and download sessions for `mcsl-daemon`.
 pub struct FileSessionManager {
     sessions: Mutex<HashMap<Uuid, UploadSession>>,
+    downloads: Mutex<HashMap<Uuid, DownloadSession>>,
 }
 
 impl Default for FileSessionManager {
@@ -37,6 +44,7 @@ impl FileSessionManager {
     pub fn new() -> Self {
         Self {
             sessions: Mutex::new(HashMap::new()),
+            downloads: Mutex::new(HashMap::new()),
         }
     }
 
@@ -165,6 +173,82 @@ impl FileSessionManager {
         let _ = fs::remove_file(&session.staging_path);
         true
     }
+
+    /// Open a new read-only chunked download session for `target_path`.
+    pub fn open_download(
+        &self,
+        target_path: PathBuf,
+        max_chunk_size: Option<usize>,
+    ) -> std::io::Result<(Uuid, u64, usize)> {
+        let file = File::open(&target_path)?;
+        let total_size = file.metadata()?.len();
+        let max_chunk = max_chunk_size
+            .unwrap_or(DEFAULT_MAX_CHUNK_SIZE)
+            .clamp(1, DEFAULT_MAX_CHUNK_SIZE);
+        let session_id = Uuid::new_v4();
+
+        let mut guard = self.downloads.lock().expect("mutex poisoned");
+        guard.insert(
+            session_id,
+            DownloadSession {
+                file,
+                total_size,
+                max_chunk_size: max_chunk,
+            },
+        );
+        Ok((session_id, total_size, max_chunk))
+    }
+
+    /// Read a chunk from an active download session and return `(raw_len, is_final, encoded_frame)`.
+    pub fn read_download_chunk(
+        &self,
+        session_id: Uuid,
+        offset: u64,
+        requested_length: usize,
+    ) -> Result<(usize, bool, Vec<u8>), &'static str> {
+        let mut guard = self.downloads.lock().expect("mutex poisoned");
+        let session = guard
+            .get_mut(&session_id)
+            .ok_or("download session not found")?;
+
+        if offset > session.total_size {
+            return Err("download offset exceeds file size");
+        }
+
+        let to_read = requested_length
+            .min(session.max_chunk_size)
+            .min((session.total_size - offset) as usize);
+        let mut buf = vec![0u8; to_read];
+        session
+            .file
+            .seek(SeekFrom::Start(offset))
+            .map_err(|_| "failed to seek download file")?;
+        if to_read > 0 {
+            session
+                .file
+                .read_exact(&mut buf)
+                .map_err(|_| "failed to read download chunk")?;
+        }
+        let is_final = offset + to_read as u64 >= session.total_size;
+        let frame = encode_frame(
+            BinaryFrameKind::DownloadChunk,
+            session_id,
+            offset as i64,
+            &buf,
+            session.max_chunk_size,
+        )
+        .map_err(|_| "failed to encode download frame")?;
+        Ok((to_read, is_final, frame))
+    }
+
+    /// Close an active download session.
+    pub fn close_download(&self, session_id: Uuid) -> bool {
+        self.downloads
+            .lock()
+            .expect("mutex poisoned")
+            .remove(&session_id)
+            .is_some()
+    }
 }
 
 fn rejected_ack(
@@ -237,6 +321,35 @@ mod tests {
         assert!(mgr.cancel_upload(sid));
         assert!(!target.exists());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn downloads_file_in_chunks_with_final_flag() {
+        let (dir, target) = temp_target("download");
+        fs::write(&target, b"0123456789").unwrap();
+        let mgr = FileSessionManager::new();
+        let (sid, total, max_chunk) = mgr.open_download(target, Some(4)).unwrap();
+        assert_eq!(total, 10);
+        assert_eq!(max_chunk, 4);
+
+        let (len1, fin1, frame1) = mgr.read_download_chunk(sid, 0, 4).unwrap();
+        assert_eq!((len1, fin1), (4, false));
+        let d1 = mcsl_protocol::frame::decode_frame(&frame1, max_chunk).unwrap();
+        assert_eq!(d1.payload, b"0123");
+
+        let (len2, fin2, frame2) = mgr.read_download_chunk(sid, 4, 10).unwrap();
+        assert_eq!((len2, fin2), (4, false));
+        let d2 = mcsl_protocol::frame::decode_frame(&frame2, max_chunk).unwrap();
+        assert_eq!(d2.payload, b"4567");
+
+        let (len3, fin3, frame3) = mgr.read_download_chunk(sid, 8, 4).unwrap();
+        assert_eq!((len3, fin3), (2, true));
+        let d3 = mcsl_protocol::frame::decode_frame(&frame3, max_chunk).unwrap();
+        assert_eq!(d3.payload, b"89");
+
+        assert!(mgr.close_download(sid));
+        assert!(!mgr.close_download(sid));
         let _ = fs::remove_dir_all(&dir);
     }
 }

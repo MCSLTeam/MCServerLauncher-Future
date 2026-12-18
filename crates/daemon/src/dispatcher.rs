@@ -189,25 +189,58 @@ fn require_fs<'a>(state: &'a DaemonState, id: &RequestId) -> Result<&'a ScopedFs
     })
 }
 
-/// Dispatch a raw JSON-RPC 2.0 text message against [`DaemonState`].
-pub fn dispatch_text(state: &DaemonState, raw: &str) -> String {
+/// Output of dispatching a single JSON-RPC 2.0 request.
+pub struct DispatchOutcome {
+    pub response: String,
+    pub trailing_binary: Option<Vec<u8>>,
+}
+
+/// Dispatch a raw JSON-RPC 2.0 text message, optionally returning a trailing binary frame
+/// (used by `mcsl.file.download.read` to follow the JSON-RPC response with `DownloadChunk`).
+pub fn dispatch_text_with_binary(state: &DaemonState, raw: &str) -> DispatchOutcome {
     let req: RpcRequest = match serde_json::from_str(raw) {
         Ok(req) => req,
         Err(err) => {
-            return error_json(
-                None,
-                error_code::PARSE_ERROR,
-                format!("Invalid JSON-RPC request: {err}"),
-                DaemonErrorKind::Validation,
-                "PARSE_ERROR",
-            );
+            return DispatchOutcome {
+                response: error_json(
+                    None,
+                    error_code::PARSE_ERROR,
+                    format!("Invalid JSON-RPC request: {err}"),
+                    DaemonErrorKind::Validation,
+                    "PARSE_ERROR",
+                ),
+                trailing_binary: None,
+            };
         }
     };
-    dispatch_request(state, req)
+    dispatch_request_with_binary(state, req)
+}
+
+/// Dispatch a raw JSON-RPC 2.0 text message against [`DaemonState`].
+pub fn dispatch_text(state: &DaemonState, raw: &str) -> String {
+    dispatch_text_with_binary(state, raw).response
 }
 
 /// Dispatch a parsed [`RpcRequest`] against [`DaemonState`].
 pub fn dispatch_request(state: &DaemonState, req: RpcRequest) -> String {
+    dispatch_request_with_binary(state, req).response
+}
+
+/// Dispatch a parsed [`RpcRequest`] against [`DaemonState`], preserving any trailing binary frame.
+pub fn dispatch_request_with_binary(state: &DaemonState, req: RpcRequest) -> DispatchOutcome {
+    let mut trailing_binary = None;
+    let response = dispatch_request_inner(state, req, &mut trailing_binary);
+    DispatchOutcome {
+        response,
+        trailing_binary,
+    }
+}
+
+fn dispatch_request_inner(
+    state: &DaemonState,
+    req: RpcRequest,
+    trailing_binary: &mut Option<Vec<u8>>,
+) -> String {
     if let Err(reason) = req.validate() {
         return error_json(
             Some(req.id),
@@ -700,6 +733,110 @@ pub fn dispatch_request(state: &DaemonState, req: RpcRequest) -> String {
                 json!({
                     "session_id": session_id,
                     "cancelled": cancelled,
+                }),
+            )
+        }
+        "mcsl.file.download.open" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = match get_string(params, "path") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            let max_chunk = params
+                .get("max_chunk_size")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize);
+            match state.uploads.open_download(target, max_chunk) {
+                Ok((session_id, total_size, max_chunk_size)) => ok_json(
+                    id,
+                    json!({
+                        "session_id": session_id,
+                        "size": total_size,
+                        "max_chunk_size": max_chunk_size,
+                        "path": rel,
+                    }),
+                ),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.file.download.read" => {
+            let session_id = match get_uuid(params, "session_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0);
+            let length = params
+                .get("length")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(mcsl_protocol::frame::DEFAULT_MAX_CHUNK_SIZE);
+            match state
+                .uploads
+                .read_download_chunk(session_id, offset, length)
+            {
+                Ok((chunk_len, is_final, frame)) => {
+                    *trailing_binary = Some(frame);
+                    ok_json(
+                        id,
+                        json!({
+                            "session_id": session_id,
+                            "offset": offset,
+                            "length": chunk_len,
+                            "is_final": is_final,
+                        }),
+                    )
+                }
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    msg,
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::SESSION_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.file.download.close" => {
+            let session_id = match get_uuid(params, "session_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let closed = state.uploads.close_download(session_id);
+            ok_json(
+                id,
+                json!({
+                    "session_id": session_id,
+                    "closed": closed,
                 }),
             )
         }

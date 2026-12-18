@@ -12,7 +12,7 @@ use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, decode_frame
 use serde_json::json;
 use tracing::{debug, warn};
 
-use crate::dispatcher::{DaemonState, dispatch_text, now_ms};
+use crate::dispatcher::{DaemonState, dispatch_text_with_binary, now_ms};
 use crate::scheduler::{Lane, LaneCapacities, OutboundFrame, channel};
 
 /// Build the Axum [`Router`] exposing `/`, `/info`, and `/api/v2`.
@@ -65,9 +65,15 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>) {
             maybe_in = socket.recv() => {
                 match maybe_in {
                     Some(Ok(Message::Text(text))) => {
-                        let response = dispatch_text(&state, &text);
-                        if tx.try_send(Lane::P0, OutboundFrame::Text(response)).is_err() {
+                        let outcome = dispatch_text_with_binary(&state, &text);
+                        if tx.try_send(Lane::P0, OutboundFrame::Text(outcome.response)).is_err() {
                             warn!("closing slow /api/v2 WebSocket client due to P0 backpressure");
+                            break;
+                        }
+                        if let Some(bin) = outcome.trailing_binary
+                            && tx.try_send(Lane::P2, OutboundFrame::Binary(bin)).is_err()
+                        {
+                            warn!("closing slow /api/v2 WebSocket client due to P2 backpressure on download chunk");
                             break;
                         }
                     }
