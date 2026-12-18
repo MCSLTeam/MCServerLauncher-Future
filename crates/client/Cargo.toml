@@ -7,6 +7,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+futures-util.workspace = true
 mcsl-protocol.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

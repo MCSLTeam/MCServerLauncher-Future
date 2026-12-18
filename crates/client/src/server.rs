@@ -1,14 +1,20 @@
-//! Axum HTTP management endpoints and `/proxy/{daemon_id}/api/v2` relay route for `mcsl-client`.
+//! Axum HTTP management endpoints and zero-parsing `/proxy/{daemon_id}/api/v2`
+//! WebSocket relay for `mcsl-client`.
 
 use std::sync::Arc;
 
+use axum::extract::ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
 use mcsl_protocol::PROTOCOL_VERSION;
 use serde_json::json;
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message as TungMsg;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::registry::NodeRegistry;
@@ -38,7 +44,7 @@ pub fn build_router(state: Arc<ClientState>) -> Router {
         .route("/", get(root_info))
         .route("/info", get(root_info))
         .route("/api/client/nodes", get(list_nodes))
-        .route("/proxy/{daemon_id}/api/v2", get(proxy_endpoint_info))
+        .route("/proxy/{daemon_id}/api/v2", get(ws_proxy))
         .with_state(state)
 }
 
@@ -58,8 +64,9 @@ async fn list_nodes(State(state): State<Arc<ClientState>>) -> impl IntoResponse 
     }))
 }
 
-async fn proxy_endpoint_info(
+async fn ws_proxy(
     Path(daemon_id): Path<Uuid>,
+    ws: WebSocketUpgrade,
     State(state): State<Arc<ClientState>>,
 ) -> impl IntoResponse {
     let Some(node) = state.registry.get(daemon_id) else {
@@ -73,13 +80,66 @@ async fn proxy_endpoint_info(
             .into_response();
     };
 
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({
-            "error": "proxy_relay_not_yet_connected",
-            "daemon_id": node.id,
-            "upstream": node.endpoint_url,
-        })),
-    )
+    let upstream_url = node.endpoint_url;
+    ws.on_upgrade(move |client_socket| relay_socket(client_socket, daemon_id, upstream_url))
         .into_response()
+}
+
+/// Transparently bidirectionally relay WebSocket text/binary/control frames without parsing payloads.
+async fn relay_socket(mut client_socket: WebSocket, daemon_id: Uuid, upstream_url: String) {
+    let upstream = match connect_async(&upstream_url).await {
+        Ok((stream, _resp)) => stream,
+        Err(err) => {
+            warn!(daemon_id = %daemon_id, url = %upstream_url, error = %err, "failed to connect to upstream daemon");
+            let _ = client_socket.send(AxumMsg::Close(None)).await;
+            return;
+        }
+    };
+
+    let (mut client_tx, mut client_rx) = client_socket.split();
+    let (mut upstream_tx, mut upstream_rx) = upstream.split();
+
+    let c2u = async {
+        while let Some(msg) = client_rx.next().await {
+            let Ok(msg) = msg else { break };
+            let fwd = match msg {
+                AxumMsg::Text(t) => TungMsg::Text(t.as_str().into()),
+                AxumMsg::Binary(b) => TungMsg::Binary(b.to_vec().into()),
+                AxumMsg::Ping(p) => TungMsg::Ping(p.to_vec().into()),
+                AxumMsg::Pong(p) => TungMsg::Pong(p.to_vec().into()),
+                AxumMsg::Close(_) => {
+                    let _ = upstream_tx.send(TungMsg::Close(None)).await;
+                    break;
+                }
+            };
+            if upstream_tx.send(fwd).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    let u2c = async {
+        while let Some(msg) = upstream_rx.next().await {
+            let Ok(msg) = msg else { break };
+            let fwd = match msg {
+                TungMsg::Text(t) => AxumMsg::Text(t.as_str().into()),
+                TungMsg::Binary(b) => AxumMsg::Binary(b.to_vec().into()),
+                TungMsg::Ping(p) => AxumMsg::Ping(p.to_vec().into()),
+                TungMsg::Pong(p) => AxumMsg::Pong(p.to_vec().into()),
+                TungMsg::Close(_) => {
+                    let _ = client_tx.send(AxumMsg::Close(None)).await;
+                    break;
+                }
+                TungMsg::Frame(_) => continue,
+            };
+            if client_tx.send(fwd).await.is_err() {
+                break;
+            }
+        }
+    };
+
+    tokio::select! {
+        () = c2u => debug!(daemon_id = %daemon_id, "client->upstream relay ended"),
+        () = u2c => debug!(daemon_id = %daemon_id, "upstream->client relay ended"),
+    }
 }

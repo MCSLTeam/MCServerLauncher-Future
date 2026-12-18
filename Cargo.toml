@@ -19,6 +19,7 @@ repository = "https://github.com/MCSLTeam/MCServerLauncher-Future"
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
 rust-embed = "8"
 schemars = { version = "0.8", features = ["uuid1"] }
 serde = { version = "1", features = ["derive"] }
