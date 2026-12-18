@@ -8,11 +8,53 @@ import type { WebhookRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
 
+interface RegistryEntryView {
+  manifest: {
+    id: string;
+    name: string;
+    version: string;
+    description?: string;
+  };
+  verified: boolean;
+  categories: string[];
+}
+
+interface ProviderSummary {
+  id: string;
+  display_name: string;
+  kind: string;
+  description: string;
+}
+
 const DOWNLOAD_PROVIDERS = ["FastMirror", "MCSLSync", "MSLAPI", "PolarsMirror", "RainYun"] as const;
 
 export function DownloadsPage() {
   const { t } = useUiStore();
-  const [provider, setProvider] = useState<(typeof DOWNLOAD_PROVIDERS)[number]>("FastMirror");
+  const { client, connState } = useMfpStore();
+  const [providers, setProviders] = useState<ProviderSummary[]>([]);
+  const [provider, setProvider] = useState<string>("FastMirror");
+
+  async function refreshProviders() {
+    if (!client) return;
+    try {
+      const res = await client.request<{ providers: ProviderSummary[] }>("mcsl.provider.list", {
+        kind: "download_source",
+      });
+      if (res.providers?.length) {
+        setProviders(res.providers);
+        setProvider(res.providers[0].display_name);
+      }
+    } catch {
+      // keep fallback provider list
+    }
+  }
+
+  useEffect(() => {
+    if (connState === "connected") void refreshProviders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, connState]);
+
+  const providerNames = providers.length ? providers.map((p) => p.display_name) : [...DOWNLOAD_PROVIDERS];
 
   return (
     <section className="space-y-5">
@@ -22,7 +64,7 @@ export function DownloadsPage() {
           <span className="mr-1 text-xs font-medium text-[var(--muted)]">
             {t("downloads.provider.label")}:
           </span>
-          {DOWNLOAD_PROVIDERS.map((name) => (
+          {providerNames.map((name) => (
             <Button
               key={name}
               size="sm"
@@ -33,7 +75,7 @@ export function DownloadsPage() {
             </Button>
           ))}
         </div>
-        <Button size="sm" disabled>
+        <Button size="sm" onClick={() => void refreshProviders()} disabled={connState !== "connected"}>
           <RefreshCw className="h-3.5 w-3.5" />
           {t("action.refresh")}
         </Button>
@@ -61,6 +103,7 @@ export function ExtensionsPage() {
   const [tab, setTab] = useState<ExtensionTab>("installed");
   const [hooks, setHooks] = useState<string[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookRecord[]>([]);
+  const [registryEntries, setRegistryEntries] = useState<RegistryEntryView[]>([]);
   const [url, setUrl] = useState("");
 
   async function refresh() {
@@ -69,6 +112,12 @@ export function ExtensionsPage() {
     setHooks(h.hooks ?? []);
     const w = await client.request<{ webhooks: WebhookRecord[] }>("mcsl.webhook.list", {});
     setWebhooks(w.webhooks ?? []);
+    try {
+      const r = await client.request<{ entries: RegistryEntryView[] }>("mcsl.registry.list", {});
+      setRegistryEntries(r.entries ?? []);
+    } catch {
+      // ignore if daemon does not expose registry yet
+    }
   }
 
   useEffect(() => {
@@ -186,11 +235,29 @@ export function ExtensionsPage() {
             </Card>
           )}
 
-          {tab === "marketplace" && (
-            <Card>
-              <EmptyState message={t("extensions.marketplace_empty")} />
-            </Card>
-          )}
+          {tab === "marketplace" &&
+            (registryEntries.length === 0 ? (
+              <Card>
+                <EmptyState message={t("extensions.marketplace_empty")} />
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {registryEntries.map((entry) => (
+                  <Card key={entry.manifest.id} className="space-y-2 p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">{entry.manifest.name}</span>
+                      <Badge tone={entry.verified ? "success" : "neutral"}>
+                        v{entry.manifest.version}
+                      </Badge>
+                    </div>
+                    <div className="font-mono text-xs text-[var(--muted)]">{entry.manifest.id}</div>
+                    {entry.manifest.description && (
+                      <p className="text-sm text-[var(--muted)]">{entry.manifest.description}</p>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            ))}
       </motion.div>
     </section>
   );

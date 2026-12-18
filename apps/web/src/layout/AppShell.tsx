@@ -541,13 +541,19 @@ export function AppShell() {
           <div className="flex w-full justify-start">
             <motion.nav
               initial={false}
-              animate={{ scale: isPressingPill || isDraggingPill ? 1.02 : 1 }}
-              transition={{ duration: 0.22, ease: WINUI_EASE }}
+              animate={{
+                width: mobileNavExpanded ? "100%" : 46,
+                scale: isPressingPill || isDraggingPill ? 1.02 : 1,
+              }}
+              transition={{
+                width: { duration: 0.3, ease: WINUI_EASE },
+                scale: { duration: 0.2, ease: WINUI_EASE },
+              }}
               style={{
                 backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
               }}
               className={`pointer-events-auto flex items-center gap-1 overflow-visible rounded-full border border-[var(--border)] p-1.5 shadow-xl backdrop-blur-md backdrop-saturate-150 ${
-                mobileNavExpanded ? "w-full justify-between" : "w-auto"
+                mobileNavExpanded ? "justify-between" : "justify-center"
               }`}
             >
               {mobileNavExpanded ? (
