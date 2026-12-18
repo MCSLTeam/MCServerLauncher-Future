@@ -63,3 +63,5 @@ git diff --check
 ```
 
 - Use Conventional Commits: `type(scope): subject`.
+- **Small-batch commits**: After completing each small, self-contained piece of functionality, stage and commit its related files as a single batch.
+- **No auto-push**: Automatic `git commit` is allowed, but **never** run `git push` unless the user explicitly asks to push.
