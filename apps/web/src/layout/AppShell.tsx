@@ -137,13 +137,15 @@ export function AppShell() {
     if (!el) return;
     const current = el.scrollTop;
     const delta = current - lastScrollTopRef.current;
-    lastScrollTopRef.current = current;
 
     if (current <= 24) {
+      lastScrollTopRef.current = current;
       setNavExpandedImmediate(true);
-    } else if (delta > 6) {
+    } else if (delta >= 6) {
+      lastScrollTopRef.current = current;
       setNavExpandedImmediate(false);
-    } else if (delta < -6) {
+    } else if (delta <= -6) {
+      lastScrollTopRef.current = current;
       setNavExpandedImmediate(true);
     }
   }
