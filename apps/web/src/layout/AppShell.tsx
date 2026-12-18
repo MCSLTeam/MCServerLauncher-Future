@@ -50,6 +50,17 @@ const MOBILE_PRIMARY_ITEMS: Array<{
   { to: "/daemons", labelKey: "nav.daemons", icon: Workflow },
 ];
 
+const MOBILE_MORE_ITEMS: Array<{
+  to: string;
+  labelKey: TranslationKey;
+  icon: typeof Home;
+}> = [
+  { to: "/create", labelKey: "nav.create", icon: PlusCircle },
+  { to: "/downloads", labelKey: "nav.downloads", icon: Download },
+  { to: "/extensions", labelKey: "nav.extensions", icon: Blocks },
+  ...FOOTER_ITEMS,
+];
+
 const ROUTE_TITLES: Record<string, TranslationKey> = {
   "/": "home.title",
   "/instances": "instances.title",
@@ -84,7 +95,9 @@ export function AppShell() {
   function handleMainScroll() {
     const el = mainRef.current;
     if (!el) return;
-    setMobileNavExpanded(el.scrollTop <= 16);
+    const atTop = el.scrollTop <= 16;
+    setMobileNavExpanded(atTop);
+    if (!atTop) setMobileOpen(false);
   }
 
   function isPathActive(to: string, end?: boolean) {
@@ -124,70 +137,18 @@ export function AppShell() {
         </div>
       </header>
 
-      {/* Mobile slide-over drawer */}
+      {/* Mobile backdrop when upward "More" menu is open */}
       <AnimatePresence>
         {mobileOpen && (
-          <>
-            <motion.div
-              key="mobile-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              onClick={() => setMobileOpen(false)}
-              className="fixed inset-0 z-40 bg-black/40 md:hidden"
-            />
-            <motion.aside
-              key="mobile-drawer"
-              initial={{ x: "-100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "-100%" }}
-              transition={{ duration: 0.26, ease: WINUI_EASE }}
-              className="fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-[var(--border)] bg-[var(--surface)] md:hidden"
-            >
-              <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
-                <div className="flex items-center gap-2.5">
-                  <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
-                  <span className="text-base font-bold tracking-tight">MCSL</span>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  isIconOnly
-                  onClick={() => setMobileOpen(false)}
-                  title={t("nav.collapse")}
-                >
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-              <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
-                {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => (
-                  <Button
-                    key={to}
-                    variant={isPathActive(to, end) ? "primary" : "ghost"}
-                    onClick={() => handleNavigate(to)}
-                    className="w-full justify-start"
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{t(labelKey)}</span>
-                  </Button>
-                ))}
-              </nav>
-              <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
-                {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => (
-                  <Button
-                    key={to}
-                    variant={isPathActive(to) ? "primary" : "ghost"}
-                    onClick={() => handleNavigate(to)}
-                    className="w-full justify-start"
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{t(labelKey)}</span>
-                  </Button>
-                ))}
-              </div>
-            </motion.aside>
-          </>
+          <motion.div
+            key="mobile-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setMobileOpen(false)}
+            className="fixed inset-0 z-20 bg-black/20 backdrop-blur-sm md:hidden"
+          />
         )}
       </AnimatePresence>
 
@@ -328,56 +289,85 @@ export function AppShell() {
 
       {/* Mobile MD Expressive-style floating pill navigation (collapses left on scroll) */}
       {!isDetailPage && (
-        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 flex justify-start md:hidden">
-          <motion.nav
-            layout
-            initial={false}
-            transition={{ duration: 0.34, ease: WINUI_EASE }}
-            className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-lg ${
-              mobileNavExpanded ? "w-full justify-between" : "w-auto"
-            }`}
-          >
-            {mobileNavExpanded ? (
-              <>
-                {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
-                  const active = isPathActive(to, end);
-                  return (
-                    <Button
-                      key={to}
-                      size="sm"
-                      variant={active ? "primary" : "ghost"}
-                      onClick={() => handleNavigate(to)}
-                      className="flex-1 rounded-full"
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span className="truncate text-xs">{t(labelKey)}</span>
-                    </Button>
-                  );
-                })}
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 flex flex-col items-end gap-2 md:hidden">
+          <AnimatePresence>
+            {mobileOpen && (
+              <motion.div
+                key="mobile-more-menu"
+                initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                transition={{ duration: 0.24, ease: WINUI_EASE }}
+                style={{ transformOrigin: "bottom right" }}
+                className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/75 p-2 shadow-xl backdrop-blur-2xl"
+              >
+                {MOBILE_MORE_ITEMS.map(({ to, labelKey, icon: Icon }) => (
+                  <Button
+                    key={to}
+                    size="sm"
+                    variant={isPathActive(to) ? "primary" : "ghost"}
+                    onClick={() => handleNavigate(to)}
+                    className="w-full justify-start rounded-xl"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t(labelKey)}</span>
+                  </Button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="flex w-full justify-start">
+            <motion.nav
+              layout
+              initial={false}
+              transition={{ duration: 0.34, ease: WINUI_EASE }}
+              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)]/75 p-1.5 shadow-xl backdrop-blur-2xl ${
+                mobileNavExpanded ? "w-full justify-between" : "w-auto"
+              }`}
+            >
+              {mobileNavExpanded ? (
+                <>
+                  {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
+                    const active = isPathActive(to, end);
+                    return (
+                      <Button
+                        key={to}
+                        size="sm"
+                        variant={active ? "primary" : "ghost"}
+                        onClick={() => handleNavigate(to)}
+                        className="flex-1 rounded-full"
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate text-xs">{t(labelKey)}</span>
+                      </Button>
+                    );
+                  })}
+                  <Button
+                    size="sm"
+                    variant={mobileOpen ? "primary" : "ghost"}
+                    isIconOnly
+                    onClick={() => setMobileOpen((v) => !v)}
+                    title={t("nav.expand")}
+                    className="rounded-full"
+                  >
+                    {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                  </Button>
+                </>
+              ) : (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="primary"
                   isIconOnly
-                  onClick={() => setMobileOpen(true)}
+                  onClick={() => setMobileNavExpanded(true)}
                   title={t("nav.expand")}
                   className="rounded-full"
                 >
                   <Menu className="h-4 w-4" />
                 </Button>
-              </>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                isIconOnly
-                onClick={() => setMobileNavExpanded(true)}
-                title={t("nav.expand")}
-                className="rounded-full"
-              >
-                <Menu className="h-4 w-4" />
-              </Button>
-            )}
-          </motion.nav>
+              )}
+            </motion.nav>
+          </div>
         </div>
       )}
     </div>
