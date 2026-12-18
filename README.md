@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://images.mcsl.com.cn/new/MCServerLauncherFuture.png" alt="MCServerLauncher Future Logo" width="112" height="112" />
+<img src="assets/MCServerLauncherFuture.png" alt="MCServerLauncher Future Logo" width="112" height="112" />
 
 # MCServerLauncher Future
 
