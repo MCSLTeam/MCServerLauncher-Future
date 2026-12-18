@@ -30,6 +30,16 @@ MCServerLauncher Future 是新一代服务器管理软件，作为 [MCServerLaun
 - **现代化 WebUI 与 PWA**：基于 React 19 + HeroUI 的响应式界面，支持 WCO 无边框 PWA 桌面级体验与多语言国际化。
 - **可扩展插件生态**：支持沙箱隔离的进程外插件机制，并配套扩展模板设计器与插件市场。
 
+## 运行环境
+
+- **操作系统**：
+  - **Windows**：Windows 10 / 11 或 Windows Server 2019+（`x86_64`、`ARM64`）
+  - **Linux**：主流发行版，`glibc 2.28+`（`x86_64`、`ARM64`）
+  - **macOS**：macOS 12+（`x86_64`、Apple Silicon `ARM64`）
+- **运行时依赖**：**无** —— 内嵌完整 WebUI 的单一可执行文件，无需预装 .NET、Node.js 或外部 WebView。
+- **浏览器（WebUI / PWA）**：现代 Chromium 内核浏览器（Chrome / Edge 110+）、Firefox 115+ 或 Safari 16.4+。
+- **托管服务端依赖（按需）**：仅需按你实际运行的服务端安装对应环境（例如运行 Minecraft 服务端所需的 Java `8–25`）。
+
 ## 开发环境要求
 
 - **Rust**：Stable 工具链（`2024` Edition，MSRV `1.85+`）

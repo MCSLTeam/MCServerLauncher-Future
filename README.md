@@ -30,6 +30,16 @@ MCServerLauncher Future is the next generation of server management software for
 - **Desktop-Like WebUI & PWA**: Responsive React 19 + HeroUI interface with Window Controls Overlay (WCO) borderless PWA support and multi-language localization.
 - **Extensible Plugin Ecosystem**: Extend functionality with sandboxed out-of-process plugins, plus dedicated template/extension designer and marketplace tooling.
 
+## Runtime Requirements
+
+- **Operating System**:
+  - **Windows**: Windows 10 / 11 or Windows Server 2019+ (`x86_64`, `ARM64`)
+  - **Linux**: Modern distributions with `glibc 2.28+` (`x86_64`, `ARM64`)
+  - **macOS**: macOS 12+ (`x86_64`, Apple Silicon `ARM64`)
+- **Runtime Dependencies**: **None** — distributed as a standalone single binary with embedded WebUI (no .NET, Node.js, or external WebView required).
+- **Browser (for WebUI / PWA)**: Any modern Chromium-based browser (Chrome / Edge 110+), Firefox 115+, or Safari 16.4+.
+- **Managed Servers (Optional)**: Install the corresponding runtime only for the servers you manage (e.g., Java `8–25` for Minecraft servers).
+
 ## Development Requirements
 
 - **Rust**: Stable toolchain (`2024` edition, MSRV `1.85+`)
