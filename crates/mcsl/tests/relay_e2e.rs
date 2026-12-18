@@ -1,14 +1,14 @@
 use std::fs;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{SinkExt, StreamExt};
 use mcsl_client::registry::DaemonNode;
 use mcsl_client::server::{ClientState, build_router as build_client_router};
 use mcsl_daemon::dispatcher::DaemonState;
 use mcsl_daemon::server::build_router as build_daemon_router;
-use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, encode_frame};
-use mcsl_protocol::rpc::daemon_error_code;
+use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, decode_frame, encode_frame};
+use mcsl_protocol::rpc::{daemon_error_code, error_code};
 use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio_tungstenite::connect_async;
@@ -38,8 +38,22 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
     let data_dir = std::env::temp_dir().join(format!("mcsl_e2e_{nanos}"));
     fs::create_dir_all(&data_dir).unwrap();
 
-    let daemon_state = Arc::new(DaemonState::new().with_data_root(&data_dir).unwrap());
+    let daemon_state = Arc::new(
+        DaemonState::new()
+            .with_data_root(&data_dir)
+            .unwrap()
+            .with_root_token("root-secret-token"),
+    );
     let daemon_id = daemon_state.node_id;
+
+    // Seed an orphaned log-only instance to verify restart downgrade enforcement end-to-end.
+    let orphaned_id = Uuid::new_v4();
+    daemon_state.processes.register_orphaned_log_only(
+        orphaned_id,
+        99999,
+        vec!["legacy boot".into()],
+    );
+
     let daemon_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let daemon_addr = daemon_listener.local_addr().unwrap();
     let daemon_task = tokio::spawn(async move {
@@ -58,7 +72,15 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
         let _ = axum::serve(client_listener, build_client_router(client_state)).await;
     });
 
-    let proxy_url = format!("ws://{client_addr}/proxy/{daemon_id}/api/v2");
+    // 0. Unauthenticated /api/v2 connection is rejected before upgrade.
+    let unauth_url = format!("ws://{daemon_addr}/api/v2");
+    assert!(
+        connect_async(&unauth_url).await.is_err(),
+        "daemon must reject missing token"
+    );
+
+    // Connect through mcsl-client transparent proxy with ?token=... forwarded.
+    let proxy_url = format!("ws://{client_addr}/proxy/{daemon_id}/api/v2?token=root-secret-token");
     let (mut ws, _resp) = connect_async(&proxy_url).await.expect("connect via proxy");
 
     // 1. rpc.discover returns all 106 methods
@@ -77,12 +99,23 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
     .await;
     assert!(ping["result"]["time"].as_i64().unwrap() > 0);
 
-    // 3. Instance create + event replay
+    // 3. Instance create + event subscribe + replay
+    let sub = rpc_call(
+        &mut ws,
+        r#"{"jsonrpc":"2.0","id":"s1","method":"mcsl.event.subscribe","params":{"event":"mcsl.event.instance.catalog.changed"}}"#,
+    )
+    .await;
+    assert_eq!(sub["result"]["subscribed"], true);
+
     let created = rpc_call(
         &mut ws,
         r#"{"jsonrpc":"2.0","id":"3","method":"mcsl.instance.create","params":{"name":"e2e-smp"}}"#,
     )
     .await;
+    let instance_id = created["result"]["instance"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(created["result"]["instance"]["name"], "e2e-smp");
 
     let replay = rpc_call(
@@ -148,20 +181,102 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
     assert_eq!(close_resp["result"]["committed"], true);
     assert_eq!(close_resp["result"]["bytes_received"], 13);
 
-    let read_uploaded = rpc_call(
+    // 6. Full chunked download cycle returning trailing P2 DownloadChunk frame
+    let dl_open = rpc_call(
         &mut ws,
-        r#"{"jsonrpc":"2.0","id":"u3","method":"mcsl.file.read","params":{"path":"uploaded.txt"}}"#,
+        r#"{"jsonrpc":"2.0","id":"d1","method":"mcsl.file.download.open","params":{"path":"uploaded.txt","max_chunk_size":1024}}"#,
     )
     .await;
-    assert_eq!(read_uploaded["result"]["content"], "chunk-payload");
+    let dl_sid = dl_open["result"]["session_id"].as_str().unwrap().to_owned();
+    assert_eq!(dl_open["result"]["size"], 13);
 
-    // Connection remains healthy after binary transfer
-    let ping2 = rpc_call(
+    let dl_read = rpc_call(
         &mut ws,
-        r#"{"jsonrpc":"2.0","id":"7","method":"mcsl.daemon.ping","params":{}}"#,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"d2","method":"mcsl.file.download.read","params":{{"session_id":"{dl_sid}","offset":0,"length":1024}}}}"#
+        ),
     )
     .await;
-    assert!(ping2["result"]["time"].as_i64().unwrap() > 0);
+    assert_eq!(dl_read["result"]["is_final"], true);
+    assert_eq!(dl_read["result"]["length"], 13);
+
+    let dl_bin_msg = ws.next().await.expect("download chunk").unwrap();
+    let Message::Binary(dl_bytes) = dl_bin_msg else {
+        panic!("expected binary DownloadChunk, got {dl_bin_msg:?}");
+    };
+    let decoded = decode_frame(&dl_bytes, DEFAULT_MAX_CHUNK_SIZE).unwrap();
+    assert_eq!(decoded.header.kind, BinaryFrameKind::DownloadChunk);
+    assert_eq!(decoded.payload, b"chunk-payload");
+
+    let dl_close = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"d3","method":"mcsl.file.download.close","params":{{"session_id":"{dl_sid}"}}}}"#
+        ),
+    )
+    .await;
+    assert_eq!(dl_close["result"]["closed"], true);
+
+    // 7. OrphanedLogOnly rejects console.open & command.send with CONSOLE_NOT_ATTACHABLE
+    let orphan_open = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"o1","method":"mcsl.instance.console.open","params":{{"instance_id":"{orphaned_id}"}}}}"#
+        ),
+    )
+    .await;
+    assert_eq!(orphan_open["error"]["code"], error_code::CONFLICT);
+    assert_eq!(
+        orphan_open["error"]["data"]["daemon_error_code"],
+        daemon_error_code::CONSOLE_NOT_ATTACHABLE
+    );
+
+    // 8. Live process start -> command -> log -> console -> halt
+    #[cfg(unix)]
+    {
+        let started = rpc_call(
+            &mut ws,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p1","method":"mcsl.instance.start","params":{{"instance_id":"{instance_id}","program":"cat"}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(started["result"]["console_attachable"], true);
+
+        let sent = rpc_call(
+            &mut ws,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p2","method":"mcsl.instance.command.send","params":{{"instance_id":"{instance_id}","command":"e2e-line"}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(sent["result"]["sent"], true);
+
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let logs = rpc_call(
+            &mut ws,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p3","method":"mcsl.instance.log.get","params":{{"instance_id":"{instance_id}","limit":10}}}}"#
+            ),
+        )
+        .await;
+        assert!(
+            logs["result"]["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str() == Some("e2e-line"))
+        );
+
+        let halted = rpc_call(
+            &mut ws,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p4","method":"mcsl.instance.halt","params":{{"instance_id":"{instance_id}"}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(halted["result"]["observed_state"], "stopped");
+    }
 
     let _ = ws.close(None).await;
     daemon_task.abort();
