@@ -131,6 +131,7 @@ export function CreateInstancePage() {
             <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800">
               <Select
                 selectedKey={newKind}
+                fullWidth
                 onSelectionChange={(key) => {
                   if (key) setNewKind(String(key) as typeof newKind);
                 }}

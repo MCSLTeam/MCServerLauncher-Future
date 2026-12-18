@@ -26,7 +26,7 @@ export function DaemonsPage() {
     <section className="space-y-6">
       <PageHeader title={t("daemons.title")} subtitle={t("daemons.subtitle")} />
 
-      <Card className="overflow-hidden">
+      <Card className="p-0">
         {nodes.length === 0 ? (
           <EmptyState message={t("daemons.empty")} />
         ) : (
@@ -60,7 +60,7 @@ export function DaemonsPage() {
                         {t("action.connect")}
                       </Button>
                     )}
-                    <Button size="sm" variant="danger" onClick={() => removeNode(node.id)}>
+                    <Button size="sm" variant="danger" isIconOnly title={t("action.remove")} onClick={() => removeNode(node.id)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>

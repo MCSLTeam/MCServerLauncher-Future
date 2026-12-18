@@ -53,7 +53,7 @@ export function InstancesPage() {
         }
       />
 
-      <Card className="overflow-hidden">
+      <Card className="p-0">
         {connState !== "connected" ? (
           <EmptyState message={t("common.not_connected")} />
         ) : instances.length === 0 ? (
@@ -63,11 +63,11 @@ export function InstancesPage() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
                 <tr>
-                  <th className="px-4 py-3">{t("instances.name")}</th>
-                  <th className="px-4 py-3">{t("instances.desired")}</th>
-                  <th className="px-4 py-3">{t("instances.observed")}</th>
-                  <th className="px-4 py-3">{t("instances.health")}</th>
-                  <th className="px-4 py-3 text-right">{t("instances.actions")}</th>
+                  <th className="whitespace-nowrap px-4 py-3">{t("instances.name")}</th>
+                  <th className="whitespace-nowrap px-4 py-3">{t("instances.desired")}</th>
+                  <th className="whitespace-nowrap px-4 py-3">{t("instances.observed")}</th>
+                  <th className="whitespace-nowrap px-4 py-3">{t("instances.health")}</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-right">{t("instances.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -94,7 +94,7 @@ export function InstancesPage() {
                     <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
                       {inst.health_state}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-2">
                         <Link to={`/instances/${inst.id}`}>
                           <Button size="sm">{t("instances.manage")}</Button>
@@ -102,6 +102,7 @@ export function InstancesPage() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          isIconOnly
                           onClick={() => void handleHalt(inst.id)}
                           title={t("action.halt")}
                         >
@@ -110,6 +111,7 @@ export function InstancesPage() {
                         <Button
                           size="sm"
                           variant="danger"
+                          isIconOnly
                           onClick={() => void handleRemove(inst.id)}
                           title={t("action.remove")}
                         >

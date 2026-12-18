@@ -21,6 +21,7 @@ export interface ButtonProps {
   type?: "button" | "submit" | "reset";
   disabled?: boolean;
   isDisabled?: boolean;
+  isIconOnly?: boolean;
   title?: string;
   className?: string;
   onClick?: MouseEventHandler<HTMLButtonElement>;
@@ -32,6 +33,7 @@ export function Button({
   type = "button",
   disabled,
   isDisabled,
+  isIconOnly,
   title,
   className = "",
   onClick,
@@ -52,8 +54,9 @@ export function Button({
       variant={heroVariant}
       size={size}
       isDisabled={isDisabled ?? disabled}
+      isIconOnly={isIconOnly}
       aria-label={title}
-      className={className}
+      className={`shrink-0 whitespace-nowrap ${className}`}
       onPress={() => {
         if (onClick) {
           onClick({} as React.MouseEvent<HTMLButtonElement>);
@@ -72,7 +75,13 @@ export function Card({
   children: ReactNode;
   className?: string;
 }) {
-  return <HeroCard className={className}>{children}</HeroCard>;
+  return (
+    <HeroCard
+      className={`border border-slate-200 shadow-none dark:border-slate-800 ${className}`}
+    >
+      {children}
+    </HeroCard>
+  );
 }
 
 export function Badge({
@@ -94,7 +103,7 @@ export function Badge({
             : "default";
 
   return (
-    <HeroChip color={color} variant="soft" size="sm">
+    <HeroChip color={color} variant="soft" size="sm" className="shrink-0 whitespace-nowrap">
       <HeroChip.Label>{children}</HeroChip.Label>
     </HeroChip>
   );
@@ -111,13 +120,13 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
+      <div className="min-w-0">
+        <h1 className="truncate text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle && (
-          <p className="mt-1 text-sm text-[var(--muted)]">{subtitle}</p>
+          <p className="mt-1 break-words text-sm text-[var(--muted)]">{subtitle}</p>
         )}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

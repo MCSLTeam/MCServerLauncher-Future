@@ -52,6 +52,7 @@ export function InstanceDetailPage() {
 
   const termContainerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function loadProcess() {
     if (!client || !id) return;
@@ -435,17 +436,23 @@ export function InstanceDetailPage() {
                 <FilePlus className="h-3.5 w-3.5" />
                 {t("action.new_file")}
               </Button>
-              <label className="cursor-pointer">
-                <input
-                  type="file"
-                  className="hidden"
-                  onChange={(e) => void handleUploadFile(e.target.files?.[0])}
-                />
-                <span className="inline-flex items-center gap-2 rounded-lg bg-[#3359FD] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#2748D8]">
-                  <Upload className="h-3.5 w-3.5" />
-                  {t("action.upload")}
-                </span>
-              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  void handleUploadFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {t("action.upload")}
+              </Button>
             </div>
           </div>
 
@@ -476,64 +483,70 @@ export function InstanceDetailPage() {
               />
             </Card>
           ) : (
-            <Card className="overflow-hidden">
+            <Card className="p-0">
               {entries.length === 0 ? (
                 <EmptyState message={t("detail.files.empty")} />
               ) : (
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-                    <tr>
-                      <th className="px-4 py-3">{t("detail.files.name")}</th>
-                      <th className="px-4 py-3">{t("detail.files.type")}</th>
-                      <th className="px-4 py-3">{t("detail.files.size")}</th>
-                      <th className="px-4 py-3 text-right">{t("instances.actions")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {entries.map((entry) => (
-                      <tr key={entry.name}>
-                        <td className="px-4 py-2.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => void handleOpenFile(entry)}
-                            className="px-2 font-medium text-[#3359FD] dark:text-[#7c97ff]"
-                          >
-                            {entry.name}
-                          </Button>
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-slate-500">
-                          {entry.is_dir ? t("detail.files.dir") : t("detail.files.file")}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-slate-500">
-                          {entry.is_dir ? "-" : `${entry.size} B`}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <div className="inline-flex gap-1">
-                            {!entry.is_dir && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => void handleDownloadFile(entry)}
-                                title={t("action.download")}
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                      <tr>
+                        <th className="whitespace-nowrap px-4 py-3">{t("detail.files.name")}</th>
+                        <th className="whitespace-nowrap px-4 py-3">{t("detail.files.type")}</th>
+                        <th className="whitespace-nowrap px-4 py-3">{t("detail.files.size")}</th>
+                        <th className="whitespace-nowrap px-4 py-3 text-right">
+                          {t("instances.actions")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {entries.map((entry) => (
+                        <tr key={entry.name}>
+                          <td className="px-4 py-2.5">
                             <Button
                               size="sm"
-                              variant="danger"
-                              onClick={() => void handleDeleteEntry(entry)}
-                              title={t("action.delete")}
+                              variant="ghost"
+                              onClick={() => void handleOpenFile(entry)}
+                              className="max-w-full justify-start truncate px-2 font-medium text-[#3359FD] dark:text-[#7c97ff]"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              {entry.name}
                             </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">
+                            {entry.is_dir ? t("detail.files.dir") : t("detail.files.file")}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">
+                            {entry.is_dir ? "-" : `${entry.size} B`}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                            <div className="inline-flex gap-1">
+                              {!entry.is_dir && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  isIconOnly
+                                  onClick={() => void handleDownloadFile(entry)}
+                                  title={t("action.download")}
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                isIconOnly
+                                onClick={() => void handleDeleteEntry(entry)}
+                                title={t("action.delete")}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </Card>
           )}
