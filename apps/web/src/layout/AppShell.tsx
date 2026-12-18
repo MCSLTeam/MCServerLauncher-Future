@@ -82,7 +82,8 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
   const [isDraggingPill, setIsDraggingPill] = useState(false);
-  const [dragTabIndex, setDragTabIndex] = useState<number | null>(null);
+  const [dragCenterX, setDragCenterX] = useState<number | null>(null);
+  const [groupWidth, setGroupWidth] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,38 +133,54 @@ export function AppShell() {
     }
   }
 
-  function getTabIndexFromClientX(clientX: number) {
+  const activePrimaryIndex = MOBILE_PRIMARY_ITEMS.findIndex((item) =>
+    isPathActive(item.to, item.end),
+  );
+
+  function getClampedPillX(clientX: number) {
     const rect = pillGroupRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return 0;
-    const ratio = (clientX - rect.left) / rect.width;
-    const idx = Math.floor(ratio * MOBILE_PRIMARY_ITEMS.length);
-    return Math.max(0, Math.min(MOBILE_PRIMARY_ITEMS.length - 1, idx));
+    if (!rect || rect.width === 0) return { x: 0, width: 0, idx: 0 };
+    const pillW = rect.width / MOBILE_PRIMARY_ITEMS.length;
+    const rawLeft = clientX - rect.left - pillW / 2;
+    const clampedLeft = Math.max(0, Math.min(rect.width - pillW, rawLeft));
+    const idx = Math.max(
+      0,
+      Math.min(
+        MOBILE_PRIMARY_ITEMS.length - 1,
+        Math.floor(((clientX - rect.left) / rect.width) * MOBILE_PRIMARY_ITEMS.length),
+      ),
+    );
+    return { x: clampedLeft, width: rect.width, idx };
   }
 
   function handlePillPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (!mobileNavExpanded) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const { x, width } = getClampedPillX(e.clientX);
+    setGroupWidth(width);
     setIsDraggingPill(true);
-    setDragTabIndex(getTabIndexFromClientX(e.clientX));
+    setDragCenterX(x);
   }
 
   function handlePillPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!isDraggingPill) return;
-    setDragTabIndex(getTabIndexFromClientX(e.clientX));
+    const { x, width } = getClampedPillX(e.clientX);
+    setGroupWidth(width);
+    setDragCenterX(x);
   }
 
   function handlePillPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     if (!isDraggingPill) return;
-    const idx = getTabIndexFromClientX(e.clientX);
+    const { idx } = getClampedPillX(e.clientX);
     setIsDraggingPill(false);
-    setDragTabIndex(null);
+    setDragCenterX(null);
     const target = MOBILE_PRIMARY_ITEMS[idx];
     if (target) handleNavigate(target.to);
   }
 
   function handlePillPointerCancel() {
     setIsDraggingPill(false);
-    setDragTabIndex(null);
+    setDragCenterX(null);
   }
 
   function isPathActive(to: string, end?: boolean) {
@@ -408,29 +425,50 @@ export function AppShell() {
                     onPointerMove={handlePillPointerMove}
                     onPointerUp={handlePillPointerUp}
                     onPointerCancel={handlePillPointerCancel}
-                    className="flex flex-1 touch-none items-center gap-1"
+                    className="relative flex flex-1 touch-none select-none items-center gap-1"
                   >
+                    {(activePrimaryIndex >= 0 || isDraggingPill) && (
+                      <motion.span
+                        initial={false}
+                        animate={{
+                          x:
+                            isDraggingPill && dragCenterX !== null
+                              ? dragCenterX
+                              : `${Math.max(0, activePrimaryIndex) * 100}%`,
+                          scaleX: isDraggingPill ? 1.12 : 1,
+                          scaleY: isDraggingPill ? 1.24 : 1,
+                        }}
+                        transition={
+                          isDraggingPill
+                            ? {
+                                x: { duration: 0 },
+                                scaleX: { type: "spring", stiffness: 450, damping: 26 },
+                                scaleY: { type: "spring", stiffness: 450, damping: 26 },
+                              }
+                            : { type: "spring", stiffness: 420, damping: 32 }
+                        }
+                        style={{
+                          width: `${100 / MOBILE_PRIMARY_ITEMS.length}%`,
+                          backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
+                        }}
+                        className={`pointer-events-none absolute inset-y-0 left-0 rounded-full backdrop-blur-md ${
+                          isDraggingPill ? "shadow-[0_6px_22px_rgba(34,232,181,0.4)]" : ""
+                        }`}
+                      />
+                    )}
                     {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }, idx) => {
-                      const active =
-                        dragTabIndex !== null ? dragTabIndex === idx : isPathActive(to, end);
+                      const highlighted =
+                        isDraggingPill && dragCenterX !== null && groupWidth > 0
+                          ? Math.round(dragCenterX / (groupWidth / MOBILE_PRIMARY_ITEMS.length)) ===
+                            idx
+                          : isPathActive(to, end);
                       return (
                         <div key={to} className="relative flex flex-1">
-                          {active && (
-                            <motion.span
-                              layoutId="mobile-nav-active-pill"
-                              transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                              style={{
-                                backgroundColor:
-                                  "color-mix(in srgb, var(--accent) 72%, transparent)",
-                              }}
-                              className="pointer-events-none absolute inset-0 rounded-full backdrop-blur-md"
-                            />
-                          )}
                           <Button
                             size="sm"
                             variant="ghost"
                             className={`pointer-events-none relative z-10 flex-1 rounded-full ${
-                              active ? "font-semibold text-[var(--accent-foreground)]" : ""
+                              highlighted ? "font-semibold text-[var(--accent-foreground)]" : ""
                             }`}
                           >
                             <Icon className="h-4 w-4 shrink-0" />
