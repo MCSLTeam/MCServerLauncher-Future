@@ -88,7 +88,6 @@ export function AppShell() {
   const [groupWidth, setGroupWidth] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
-  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pillGroupRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLDivElement>(null);
@@ -99,27 +98,14 @@ export function AppShell() {
   useEffect(() => {
     setMobileNavExpanded(true);
     lastScrollTopRef.current = 0;
-    if (scrollTimerRef.current) {
-      clearTimeout(scrollTimerRef.current);
-      scrollTimerRef.current = null;
-    }
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
     }
   }, [location.pathname]);
 
-  useEffect(() => {
-    return () => {
-      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
-    };
-  }, []);
-
-  function scheduleNavExpanded(expanded: boolean) {
-    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
-    scrollTimerRef.current = setTimeout(() => {
-      setMobileNavExpanded(expanded);
-      if (!expanded) setMobileOpen(false);
-    }, 110);
+  function setNavExpandedImmediate(expanded: boolean) {
+    setMobileNavExpanded(expanded);
+    if (!expanded) setMobileOpen(false);
   }
 
   function handleMainScroll() {
@@ -130,11 +116,11 @@ export function AppShell() {
     lastScrollTopRef.current = current;
 
     if (current <= 24) {
-      scheduleNavExpanded(true);
+      setNavExpandedImmediate(true);
     } else if (delta > 6) {
-      scheduleNavExpanded(false);
+      setNavExpandedImmediate(false);
     } else if (delta < -6) {
-      scheduleNavExpanded(true);
+      setNavExpandedImmediate(true);
     }
   }
 
