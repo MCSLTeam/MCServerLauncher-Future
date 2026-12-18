@@ -299,7 +299,7 @@ export function AppShell() {
                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
                 transition={{ duration: 0.24, ease: WINUI_EASE }}
                 style={{ transformOrigin: "bottom right" }}
-                className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/75 p-2 shadow-xl backdrop-blur-2xl"
+                className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/70 p-2 shadow-xl backdrop-blur-md"
               >
                 {MOBILE_MORE_ITEMS.map(({ to, labelKey, icon: Icon }) => (
                   <Button
@@ -322,7 +322,7 @@ export function AppShell() {
               layout
               initial={false}
               transition={{ duration: 0.34, ease: WINUI_EASE }}
-              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)]/75 p-1.5 shadow-xl backdrop-blur-2xl ${
+              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 p-1.5 shadow-xl backdrop-blur-md ${
                 mobileNavExpanded ? "w-full justify-between" : "w-auto"
               }`}
             >
