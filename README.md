@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/MCServerLauncherFuture.png" alt="MCServerLauncher Future Logo" width="112" height="112" />
+<img src="assets/MCServerLauncherFuture.svg" alt="MCServerLauncher Future Logo" width="112" height="112" />
 
 # MCServerLauncher Future
 
