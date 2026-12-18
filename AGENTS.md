@@ -35,7 +35,7 @@ MCServerLauncher-Future/
 │   └── registry/              # Extension index & distribution service
 └── packages/
     ├── protocol-ts/           # TypeScript MFP v2 types & frame codec
-    ├── locales/               # Shared i18n (@mcslteam/locales)
+    ├── locales/               # Shared i18n (@mcslteam/mcsl-locales)
     └── ui-kit/                # Shared HeroUI theme tokens & components
 ```
 
