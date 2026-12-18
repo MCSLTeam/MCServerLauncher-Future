@@ -3,7 +3,6 @@
 ## Read Order
 
 1. [AGENTS.md](AGENTS.md)
-2. [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) & [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)
 
 ## Conduct Summary
 

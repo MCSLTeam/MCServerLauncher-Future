@@ -15,7 +15,7 @@
 
 </div>
 
-> **2.0 全量重构（`feat/full-rewrite`）**：MCServerLauncher Future 正在基于 **Rust + React (HeroUI)** 进行全量重构，交付内嵌纯 WebUI 的零依赖单文件产物（`mcsl`）。详见 [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) 与 [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)。
+> **2.0 全量重构（`feat/full-rewrite`）**：MCServerLauncher Future 正在基于 **Rust + React (HeroUI)** 进行全量重构，交付内嵌纯 WebUI 的零依赖单文件产物（`mcsl`）。
 
 ## 概览
 

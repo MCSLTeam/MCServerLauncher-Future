@@ -15,7 +15,7 @@ English | [简体中文](README_ZH.md)
 
 </div>
 
-> **2.0 Full Rewrite (`feat/full-rewrite`)**: MCServerLauncher Future is being rewritten in **Rust + React (HeroUI)** as a single zero-dependency binary (`mcsl`) with an embedded pure WebUI. See [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) and [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md).
+> **2.0 Full Rewrite (`feat/full-rewrite`)**: MCServerLauncher Future is being rewritten in **Rust + React (HeroUI)** as a single zero-dependency binary (`mcsl`) with an embedded pure WebUI.
 
 ## Overview
 

@@ -1,8 +1,6 @@
 # MCServerLauncher Future — Agent & Developer Guide
 
 Authoritative specifications:
-- System Design (SDS v2.4): [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md)
-- Engineering & Migration Spec: [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)
 - Wire Protocol: `MCSLTeam/mcsl-future-protocol` (MFP v2)
 
 ## Stack & Baseline
