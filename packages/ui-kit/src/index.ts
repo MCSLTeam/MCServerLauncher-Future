@@ -1,1 +1,1 @@
-export const UI_KIT_READY = true;
+export * from "./index.tsx";
