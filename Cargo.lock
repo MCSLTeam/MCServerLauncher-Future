@@ -559,12 +559,16 @@ dependencies = [
  "anyhow",
  "axum",
  "clap",
+ "futures-util",
  "mcsl-client",
  "mcsl-daemon",
  "mcsl-protocol",
+ "serde_json",
  "tokio",
+ "tokio-tungstenite 0.26.2",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
