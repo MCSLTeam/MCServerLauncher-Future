@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+:root {
+  color-scheme: light;
+  --accent: #22e8b5;
+  --accent-foreground: #052e23;
+  --focus: #10b981;
+  --radius-3xl: 0.875rem;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+}
