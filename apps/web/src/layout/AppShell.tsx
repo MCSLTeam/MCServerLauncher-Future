@@ -403,29 +403,28 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className={`flex flex-1 flex-col gap-1 py-2 ${sidebarCollapsed ? "px-2.5" : "px-2"}`}>
+        <nav className="flex flex-1 flex-col gap-1 p-2">
           {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
             const active = isPathActive(to, end);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-9 justify-start gap-0 pl-[10px] pr-[10px] transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed ? "w-9 min-w-9" : "w-full"
-                }`}
+                className="relative h-10 w-full justify-start gap-0 overflow-hidden px-0 md:h-10"
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                  <Icon className="h-4 w-4 shrink-0" />
+                </span>
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    x: sidebarCollapsed ? -6 : 0,
+                    x: sidebarCollapsed ? -8 : 0,
                   }}
-                  transition={{ duration: 0.2, ease: WINUI_EASE }}
-                  className="pointer-events-none absolute left-10 whitespace-nowrap"
+                  transition={{ duration: 0.22, ease: WINUI_EASE }}
+                  className="pointer-events-none whitespace-nowrap pr-3"
                 >
                   {t(labelKey)}
                 </motion.span>
@@ -434,33 +433,28 @@ export function AppShell() {
           })}
         </nav>
 
-        <div
-          className={`flex flex-col gap-1 border-t border-[var(--border)] py-2 ${
-            sidebarCollapsed ? "px-2.5" : "px-2"
-          }`}
-        >
+        <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
           {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => {
             const active = isPathActive(to);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-9 justify-start gap-0 pl-[10px] pr-[10px] transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed ? "w-9 min-w-9" : "w-full"
-                }`}
+                className="relative h-10 w-full justify-start gap-0 overflow-hidden px-0 md:h-10"
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+                  <Icon className="h-4 w-4 shrink-0" />
+                </span>
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    x: sidebarCollapsed ? -6 : 0,
+                    x: sidebarCollapsed ? -8 : 0,
                   }}
-                  transition={{ duration: 0.2, ease: WINUI_EASE }}
-                  className="pointer-events-none absolute left-10 whitespace-nowrap"
+                  transition={{ duration: 0.22, ease: WINUI_EASE }}
+                  className="pointer-events-none whitespace-nowrap pr-3"
                 >
                   {t(labelKey)}
                 </motion.span>
