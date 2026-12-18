@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use mcsl_core::domain::{RuntimeKind, RuntimeRecord};
+use mcsl_plugin_sdk::{DeclarativeProvider, FrontendExtension, ProviderKind, RegistryEntry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -350,6 +351,111 @@ impl InstanceMetaStore {
             .expect("mutex poisoned")
             .insert(instance_id, value.clone());
         value
+    }
+}
+
+/// Manages declarative providers, frontend extensions, and plugin registry entries.
+#[derive(Default)]
+pub struct ExtensionRegistry {
+    inner: Mutex<ExtensionState>,
+}
+
+#[derive(Default)]
+struct ExtensionState {
+    providers: HashMap<String, DeclarativeProvider>,
+    extensions: HashMap<String, FrontendExtension>,
+    entries: HashMap<String, RegistryEntry>,
+}
+
+impl ExtensionRegistry {
+    pub fn new() -> Self {
+        let mut providers = HashMap::new();
+        for (id, display_name, description) in [
+            (
+                "fastmirror",
+                "FastMirror",
+                "FastMirror Minecraft core mirror",
+            ),
+            ("mcslsync", "MCSLSync", "MCSLSync official core index"),
+            ("mslapi", "MSLAPI", "MSL API download source"),
+            ("polarsmirror", "PolarsMirror", "PolarsMirror core mirror"),
+            ("rainyun", "RainYun", "RainYun mirror download source"),
+        ] {
+            providers.insert(
+                id.to_string(),
+                DeclarativeProvider {
+                    id: id.to_string(),
+                    plugin_id: "mcsl.builtin.downloads".to_string(),
+                    kind: ProviderKind::DownloadSource,
+                    display_name: display_name.to_string(),
+                    description: description.to_string(),
+                    fields: Vec::new(),
+                    metadata: json!({ "builtin": true }),
+                },
+            );
+        }
+        Self {
+            inner: Mutex::new(ExtensionState {
+                providers,
+                extensions: HashMap::new(),
+                entries: HashMap::new(),
+            }),
+        }
+    }
+
+    pub fn list_providers(&self, kind: Option<ProviderKind>) -> Vec<DeclarativeProvider> {
+        let guard = self.inner.lock().expect("mutex poisoned");
+        let mut out: Vec<_> = guard
+            .providers
+            .values()
+            .filter(|p| kind.is_none_or(|k| p.kind == k))
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
+    pub fn get_provider(&self, id: &str) -> Option<DeclarativeProvider> {
+        self.inner
+            .lock()
+            .expect("mutex poisoned")
+            .providers
+            .get(id)
+            .cloned()
+    }
+
+    pub fn get_frontend_extension(&self, plugin_id: &str) -> Option<FrontendExtension> {
+        self.inner
+            .lock()
+            .expect("mutex poisoned")
+            .extensions
+            .get(plugin_id)
+            .cloned()
+    }
+
+    pub fn register_frontend_extension(&self, ext: FrontendExtension) -> FrontendExtension {
+        self.inner
+            .lock()
+            .expect("mutex poisoned")
+            .extensions
+            .insert(ext.plugin_id.clone(), ext.clone());
+        ext
+    }
+
+    pub fn list_registry(&self) -> Vec<RegistryEntry> {
+        let guard = self.inner.lock().expect("mutex poisoned");
+        let mut out: Vec<_> = guard.entries.values().cloned().collect();
+        out.sort_by(|a, b| a.manifest.id.cmp(&b.manifest.id));
+        out
+    }
+
+    pub fn upsert_registry_entry(&self, entry: RegistryEntry) -> RegistryEntry {
+        self.inner
+            .lock()
+            .expect("mutex poisoned")
+            .entries
+            .insert(entry.manifest.id.clone(), entry.clone());
+        entry
     }
 }
 

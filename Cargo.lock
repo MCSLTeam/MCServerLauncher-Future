@@ -1028,6 +1028,7 @@ dependencies = [
  "anyhow",
  "axum",
  "mcsl-core",
+ "mcsl-plugin-sdk",
  "mcsl-protocol",
  "serde",
  "serde_json",

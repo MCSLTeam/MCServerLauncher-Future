@@ -10,6 +10,7 @@ use mcsl_core::repository::{
     InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository, RepositoryError,
 };
 use mcsl_core::scoped_fs::{ScopedFs, ScopedFsError};
+use mcsl_plugin_sdk::{ProviderKind, RegistryEntry};
 use mcsl_protocol::PROTOCOL_VERSION;
 use mcsl_protocol::catalog::{discover_document, find_rpc_method};
 use mcsl_protocol::event::{EventKind, WireField};
@@ -25,8 +26,8 @@ use crate::events::{EventHub, parse_cursor};
 use crate::file_session::FileSessionManager;
 use crate::process::{ProcessError, ProcessManager};
 use crate::services::{
-    AuditLog, HOOK_POINTS, InstanceMetaStore, RuntimeManager, SubscriptionLedger, WebhookManager,
-    WebhookRecord,
+    AuditLog, ExtensionRegistry, HOOK_POINTS, InstanceMetaStore, RuntimeManager,
+    SubscriptionLedger, WebhookManager, WebhookRecord,
 };
 
 /// Current Unix timestamp in milliseconds.
@@ -76,6 +77,7 @@ pub struct DaemonState {
     pub runtimes: Arc<RuntimeManager>,
     pub webhooks: Arc<WebhookManager>,
     pub audit: Arc<AuditLog>,
+    pub extensions: Arc<ExtensionRegistry>,
     pub instance_meta: Arc<InstanceMetaStore>,
     pub subscriptions: Arc<std::sync::Mutex<SubscriptionLedger>>,
     pub require_auth: bool,
@@ -103,6 +105,7 @@ impl DaemonState {
             runtimes: Arc::new(RuntimeManager::new()),
             webhooks: Arc::new(WebhookManager::new()),
             audit: Arc::new(AuditLog::default()),
+            extensions: Arc::new(ExtensionRegistry::new()),
             instance_meta: Arc::new(InstanceMetaStore::new()),
             subscriptions: Arc::new(std::sync::Mutex::new(SubscriptionLedger::new())),
             require_auth: false,
@@ -830,6 +833,90 @@ fn dispatch_request_inner(
                 Ok(saved) => ok_json(id, json!({ "operation": saved })),
                 Err(err) => map_repo_error(id, err),
             }
+        }
+        "mcsl.extension.frontend.get" => {
+            let plugin_id = match get_string(params, "plugin_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.extensions.get_frontend_extension(&plugin_id) {
+                Some(ext) => ok_json(id, json!({ "extension": ext })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "frontend extension not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.provider.list" => {
+            let kind = params
+                .get("kind")
+                .and_then(|v| serde_json::from_value::<ProviderKind>(v.clone()).ok());
+            ok_json(
+                id,
+                json!({ "providers": state.extensions.list_providers(kind) }),
+            )
+        }
+        "mcsl.provider.get" => {
+            let provider_id = match get_string(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.extensions.get_provider(&provider_id) {
+                Some(provider) => ok_json(id, json!({ "provider": provider })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "provider not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.registry.list" => ok_json(id, json!({ "entries": state.extensions.list_registry() })),
+        "mcsl.registry.update" => {
+            let entry_val = params.get("entry").cloned().unwrap_or(Value::Null);
+            let entry: RegistryEntry = match serde_json::from_value(entry_val) {
+                Ok(e) => e,
+                Err(err) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        format!("invalid registry entry: {err}"),
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            if let Err(err) = entry.manifest.validate() {
+                return error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    err.to_string(),
+                    DaemonErrorKind::Validation,
+                    "INVALID_MANIFEST",
+                );
+            }
+            let saved = state.extensions.upsert_registry_entry(entry);
+            ok_json(id, json!({ "entry": saved }))
         }
         "mcsl.hook.list" => ok_json(id, json!({ "hooks": HOOK_POINTS })),
         "mcsl.webhook.list" => ok_json(id, json!({ "webhooks": state.webhooks.list() })),
@@ -2138,5 +2225,67 @@ mod tests {
         )
         .unwrap();
         assert_eq!(escalated["error"]["code"], error_code::PERMISSION_DENIED);
+    }
+
+    #[test]
+    fn handles_providers_registry_and_frontend_extensions() {
+        let state = DaemonState::new();
+        let providers: Value = serde_json::from_str(
+            &dispatch_text(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"p1","method":"mcsl.provider.list","params":{}}"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            providers["result"]["providers"].as_array().unwrap().len(),
+            5
+        );
+
+        let one: Value = serde_json::from_str(
+            &dispatch_text(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"p2","method":"mcsl.provider.get","params":{"id":"fastmirror"}}"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(one["result"]["provider"]["display_name"], "FastMirror");
+
+        let upserted: Value = serde_json::from_str(
+            &dispatch_text(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"r1","method":"mcsl.registry.update","params":{"entry":{"manifest":{"id":"mcsl.demo","name":"Demo","version":"1.0.0","protocol_version":"2.0.0"},"download_url":"https://example.invalid/demo.zip","sha256":"abc","verified":true,"categories":["utility"]}}}"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(upserted["result"]["entry"]["manifest"]["id"], "mcsl.demo");
+
+        let list: Value = serde_json::from_str(
+            &dispatch_text(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"r2","method":"mcsl.registry.list","params":{}}"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(list["result"]["entries"].as_array().unwrap().len(), 1);
+
+        state
+            .extensions
+            .register_frontend_extension(mcsl_plugin_sdk::FrontendExtension {
+                plugin_id: "mcsl.demo".into(),
+                title: "Demo Ext".into(),
+                entry_url: "https://example.invalid/ext.js".into(),
+                mount: mcsl_plugin_sdk::ExtensionMount::Page,
+                version: "1.0.0".into(),
+                integrity: None,
+            });
+        let ext: Value = serde_json::from_str(
+            &dispatch_text(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"e1","method":"mcsl.extension.frontend.get","params":{"plugin_id":"mcsl.demo"}}"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(ext["result"]["extension"]["title"], "Demo Ext");
     }
 }

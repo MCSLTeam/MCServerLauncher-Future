@@ -9,6 +9,7 @@ license.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 mcsl-core.workspace = true
+mcsl-plugin-sdk.workspace = true
 mcsl-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
