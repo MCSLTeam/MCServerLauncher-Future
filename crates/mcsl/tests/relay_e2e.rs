@@ -111,10 +111,17 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
         daemon_error_code::PATH_OUT_OF_BOUNDARY
     );
 
-    // 5. 32-byte binary frame forwarded cleanly without breaking the connection
+    // 5. Full chunked upload cycle via 32-byte binary frame + upload.ack through proxy
+    let open_resp = rpc_call(
+        &mut ws,
+        r#"{"jsonrpc":"2.0","id":"u1","method":"mcsl.file.upload.open","params":{"path":"uploaded.txt","max_chunk_size":1024}}"#,
+    )
+    .await;
+    let session_id = Uuid::parse_str(open_resp["result"]["session_id"].as_str().unwrap()).unwrap();
+
     let bin = encode_frame(
         BinaryFrameKind::UploadChunk,
-        Uuid::new_v4(),
+        session_id,
         0,
         b"chunk-payload",
         DEFAULT_MAX_CHUNK_SIZE,
@@ -122,7 +129,33 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
     .unwrap();
     ws.send(Message::Binary(bin.into())).await.unwrap();
 
-    // Connection remains healthy after binary frame
+    let ack_msg = ws.next().await.expect("upload ack").unwrap();
+    let Message::Text(ack_text) = ack_msg else {
+        panic!("expected text upload ack, got {ack_msg:?}");
+    };
+    let ack: Value = serde_json::from_str(&ack_text).unwrap();
+    assert_eq!(ack["method"], "mcsl.file.upload.ack");
+    assert_eq!(ack["params"]["status"], "accepted");
+    assert_eq!(ack["params"]["length"], 13);
+
+    let close_resp = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"u2","method":"mcsl.file.upload.close","params":{{"session_id":"{session_id}"}}}}"#
+        ),
+    )
+    .await;
+    assert_eq!(close_resp["result"]["committed"], true);
+    assert_eq!(close_resp["result"]["bytes_received"], 13);
+
+    let read_uploaded = rpc_call(
+        &mut ws,
+        r#"{"jsonrpc":"2.0","id":"u3","method":"mcsl.file.read","params":{"path":"uploaded.txt"}}"#,
+    )
+    .await;
+    assert_eq!(read_uploaded["result"]["content"], "chunk-payload");
+
+    // Connection remains healthy after binary transfer
     let ping2 = rpc_call(
         &mut ws,
         r#"{"jsonrpc":"2.0","id":"7","method":"mcsl.daemon.ping","params":{}}"#,
