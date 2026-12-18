@@ -2,5 +2,15 @@
   "name": "@mcslteam/mcsl-registry",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/registry.test.ts",
+    "start": "node --experimental-strip-types src/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
 }
