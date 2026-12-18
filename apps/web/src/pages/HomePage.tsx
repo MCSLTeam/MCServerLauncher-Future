@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, PlusCircle } from "lucide-react";
+import { Megaphone, Activity, PlusCircle } from "lucide-react";
 
 import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
 import { Button, Card, EmptyState, PageHeader } from "@mcslteam/mcsl-ui-kit";
@@ -46,6 +46,17 @@ export function HomePage() {
   return (
     <section className="space-y-6">
       <PageHeader title={t("home.title")} subtitle={t("home.subtitle")} />
+
+      {/* WPF-aligned Announcement Card */}
+      <Card className="gap-2 p-6">
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Megaphone className="h-4 w-4 text-[var(--brand-text)]" />
+          <h2>{t("home.announcement.title")}</h2>
+        </div>
+        <p className="text-sm leading-relaxed text-[var(--muted)]">
+          {t("home.announcement.body")}
+        </p>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={t("home.metric.nodes")} value={String(nodes.length)} accent="var(--brand-text)" />
