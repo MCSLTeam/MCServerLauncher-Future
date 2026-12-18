@@ -12,12 +12,13 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use mcsl_protocol::PROTOCOL_VERSION;
 use serde_json::json;
-use tokio_tungstenite::connect_async;
+use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Message as TungMsg;
 use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::registry::NodeRegistry;
+use crate::tofu::build_tofu_connector;
 
 /// Shared state for the `mcsl-client` control plane and relay server.
 pub struct ClientState {
@@ -85,13 +86,28 @@ async fn ws_proxy(
         Some(q) if !q.is_empty() => format!("{}?{q}", node.endpoint_url),
         _ => node.endpoint_url,
     };
-    ws.on_upgrade(move |client_socket| relay_socket(client_socket, daemon_id, upstream_url))
-        .into_response()
+    let registry = Arc::clone(&state.registry);
+    ws.on_upgrade(move |client_socket| {
+        relay_socket(client_socket, registry, daemon_id, upstream_url)
+    })
+    .into_response()
 }
 
 /// Transparently bidirectionally relay WebSocket text/binary/control frames without parsing payloads.
-async fn relay_socket(mut client_socket: WebSocket, daemon_id: Uuid, upstream_url: String) {
-    let upstream = match connect_async(&upstream_url).await {
+///
+/// For `wss://` upstreams, enforces live `rustls` TOFU certificate fingerprint pinning via [`NodeRegistry`].
+async fn relay_socket(
+    mut client_socket: WebSocket,
+    registry: Arc<NodeRegistry>,
+    daemon_id: Uuid,
+    upstream_url: String,
+) {
+    let connector = upstream_url
+        .starts_with("wss://")
+        .then(|| build_tofu_connector(registry, daemon_id));
+
+    let upstream = match connect_async_tls_with_config(&upstream_url, None, false, connector).await
+    {
         Ok((stream, _resp)) => stream,
         Err(err) => {
             warn!(daemon_id = %daemon_id, url = %upstream_url, error = %err, "failed to connect to upstream daemon");

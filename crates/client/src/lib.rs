@@ -3,5 +3,6 @@
 
 pub mod registry;
 pub mod server;
+pub mod tofu;
 
 pub use mcsl_protocol::PROTOCOL_VERSION;

@@ -42,7 +42,7 @@ pub enum TofuDecision {
 }
 
 /// Thread-safe registry of known `mcsl-daemon` nodes.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct NodeRegistry {
     nodes: RwLock<HashMap<Uuid, DaemonNode>>,
 }
