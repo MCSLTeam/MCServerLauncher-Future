@@ -2,6 +2,7 @@
 //! repository abstractions, and scoped file I/O.
 
 pub mod domain;
+pub mod persistence;
 pub mod repository;
 pub mod scoped_fs;
 
