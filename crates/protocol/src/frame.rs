@@ -99,7 +99,12 @@ pub enum BinaryFrameReadError {
 
 impl BinaryFrameHeader {
     /// Construct a new header with [`BINARY_FRAME_VERSION`].
-    pub const fn new(kind: BinaryFrameKind, session_id: Uuid, offset: i64, payload_length: u32) -> Self {
+    pub const fn new(
+        kind: BinaryFrameKind,
+        session_id: Uuid,
+        offset: i64,
+        payload_length: u32,
+    ) -> Self {
         Self {
             version: BINARY_FRAME_VERSION,
             kind,
@@ -291,8 +296,8 @@ mod tests {
         assert_eq!(
             &encoded[4..20],
             &[
-                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc,
-                0xdd, 0xee, 0xff
+                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+                0xee, 0xff
             ]
         );
         assert_eq!(&encoded[20..28], &4096i64.to_le_bytes());
