@@ -413,10 +413,8 @@ export function AppShell() {
                 size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-9 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed
-                    ? "w-9 min-w-9 justify-center gap-0 p-0"
-                    : "w-full justify-start px-3"
+                className={`relative h-9 justify-start gap-0 pl-[10px] pr-[10px] transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-9 min-w-9" : "w-full"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -450,10 +448,8 @@ export function AppShell() {
                 size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-9 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed
-                    ? "w-9 min-w-9 justify-center gap-0 p-0"
-                    : "w-full justify-start px-3"
+                className={`relative h-9 justify-start gap-0 pl-[10px] pr-[10px] transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-9 min-w-9" : "w-full"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
