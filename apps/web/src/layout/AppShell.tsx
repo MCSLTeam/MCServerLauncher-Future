@@ -83,6 +83,7 @@ export function AppShell() {
   const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
   const [isDraggingPill, setIsDraggingPill] = useState(false);
   const [isPressingPill, setIsPressingPill] = useState(false);
+  const [pressedSlotIndex, setPressedSlotIndex] = useState<number | null>(null);
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
   const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
   const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
@@ -200,8 +201,10 @@ export function AppShell() {
     if (!mobileNavExpanded) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     measureSlots();
+    const info = getSlotInfo(e.clientX);
     pointerStartRef.current = { x: e.clientX, y: e.clientY, moved: false };
     setIsPressingPill(true);
+    setPressedSlotIndex(info.slot);
     setDragMoreIndex(null);
   }
 
@@ -245,6 +248,7 @@ export function AppShell() {
 
     setIsDraggingPill(false);
     setIsPressingPill(false);
+    setPressedSlotIndex(null);
     setDragCenterX(null);
     setDragSlotIndex(null);
     setDragMoreIndex(null);
@@ -285,6 +289,7 @@ export function AppShell() {
     pointerStartRef.current = null;
     setIsDraggingPill(false);
     setIsPressingPill(false);
+    setPressedSlotIndex(null);
     setDragCenterX(null);
     setDragSlotIndex(null);
     setDragMoreIndex(null);
@@ -551,8 +556,9 @@ export function AppShell() {
                   onPointerCancel={handlePillPointerCancel}
                   className="relative flex flex-1 touch-none select-none items-center gap-1 overflow-visible"
                 >
-                  {(activeSlotIndex >= 0 || isDraggingPill) &&
-                    (slotRects[Math.max(0, activeSlotIndex)]?.width ?? 0) > 0 && (
+                  {(activeSlotIndex >= 0 || isDraggingPill || pressedSlotIndex !== null) &&
+                    (slotRects[Math.max(0, dragSlotIndex ?? pressedSlotIndex ?? activeSlotIndex)]
+                      ?.width ?? 0) > 0 && (
                     <motion.span
                       initial={false}
                       animate={
@@ -564,10 +570,18 @@ export function AppShell() {
                               scaleY: (dragSlotIndex ?? activeSlotIndex) === 3 ? 1.24 : 1.32,
                             }
                           : {
-                              x: getSlotRestStyle(activeSlotIndex).x,
-                              width: getSlotRestStyle(activeSlotIndex).width,
-                              scaleX: isPressingPill ? (activeSlotIndex === 3 ? 1.24 : 1.14) : 1,
-                              scaleY: isPressingPill ? (activeSlotIndex === 3 ? 1.24 : 1.32) : 1,
+                              x: getSlotRestStyle(pressedSlotIndex ?? activeSlotIndex).x,
+                              width: getSlotRestStyle(pressedSlotIndex ?? activeSlotIndex).width,
+                              scaleX: isPressingPill
+                                ? (pressedSlotIndex ?? activeSlotIndex) === 3
+                                  ? 1.24
+                                  : 1.14
+                                : 1,
+                              scaleY: isPressingPill
+                                ? (pressedSlotIndex ?? activeSlotIndex) === 3
+                                  ? 1.24
+                                  : 1.32
+                                : 1,
                             }
                       }
                       transition={
