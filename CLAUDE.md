@@ -4,45 +4,19 @@
 
 ## Read First
 
-1. `PROJECT_PLAN.md` for product direction and fixed invariants.
-2. `RULES.md` for activation-scoped implementation rules.
-3. `EXECUTE_PLAN.md` for phase status and backlog.
-3a. `docs/spec/` for frozen decisions — these win on conflict with any plan or
-    doc. `docs/plan/` holds the plans they govern. Amend the spec rather than
-    diverging from it: a decision that lives only in a working note is not a
-    decision anyone can review.
-4. `AGENTS.md` (auto-loaded every session via the import above) for the full operating guide.
-5. `skills/mcsl-future/SKILL.md` for domain-sensitive changes.
-6. `harness.md` for agent runtime workflow requirements (e.g. verify against `microsoft-docs` before writing .NET / Microsoft code).
+1. [PROJECT_PLAN.md](PROJECT_PLAN.md) — product direction and fixed invariants.
+2. [RULES.md](RULES.md) — activation-scoped implementation rules and crate boundaries.
+3. [EXECUTE_PLAN.md](EXECUTE_PLAN.md) — current rewrite phase status and roadmap.
+4. [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) — System Design Specification (SDS v2.4).
+5. [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md) — Engineering & Migration Specification.
+6. [AGENTS.md](AGENTS.md) — full repository operating guide.
+7. [harness.md](harness.md) — official documentation verification workflow for Rust & Web tooling.
 
 ## Short Rules
 
-- Declare touched areas before code or project-rule changes.
-- Use only rules relevant to the touched areas plus global rules.
-- Preserve Common serialized DTO, Daemon API contract, daemon implementation, daemon-client transport, and WPF boundaries.
-- Use the sole `/api/v2` JSON-RPC endpoint plus versioned binary frames; do not add V1 fallback or envelope heuristics.
-- Keep protocol/plugin serialization on explicit source-generated `JsonTypeInfo` with no reflection fallback.
-- Plugin-enabled publishing is untrimmed JIT single-file plus sidecars; keep trim analysis but do not claim Native AOT/trimmed plugin-host support.
-- Use `Lang.Tr[...]` for WPF user-facing text.
-- Run the smallest relevant build or test, then `git diff --check`.
-- Before every commit, run the full `MCServerLauncher.ProtocolTests` suite and ensure it passes.
+- Declare touched areas before code or rule changes.
+- Enforce strict Cargo crate boundaries (`protocol` has no HTTP/SQL/OS deps; `client` does not couple to `daemon` internals).
+- Sole `/api/v2` WebSocket endpoint (JSON-RPC 2.0 + 32-byte binary frames); no V1 fallback.
+- WebUI uses React 19 + Vite + HeroUI + Tailwind CSS v4 (no `shadcn/ui`, no `Next.js`, no `Tauri`, no `Turborepo`).
+- Run `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (for Rust) and `pnpm typecheck && pnpm lint && pnpm test` (for Web), plus `git diff --check` before committing.
 - Commit format: `type(scope): subject`.
-
-## Touched Areas
-
-Common areas are `docs`, `agent-docs`, `frontend`, `backend`, `protocol`, `serialization`, `installer`, `storage`, `tests`, `benchmarks`, `workflow`, and `integrations`.
-
-## Project Skill
-
-Use `skills/mcsl-future/SKILL.md` for work that changes daemon protocol behavior, instance lifecycle, file ownership/path handling, installer logic, WPF create-instance submission, serialization, or event semantics. Do not use it for trivial docs-only edits.
-
-## Verification Hints
-
-- WPF: `dotnet build src/MCServerLauncher.WPF/MCServerLauncher.WPF.csproj /m:1`
-- Daemon: `dotnet build src/MCServerLauncher.Daemon/MCServerLauncher.Daemon.csproj /m:1`
-- Daemon API: `dotnet build src/MCServerLauncher.Daemon.API/MCServerLauncher.Daemon.API.csproj /m:1`
-- DaemonClient: `dotnet build src/MCServerLauncher.DaemonClient/MCServerLauncher.DaemonClient.csproj /m:1`
-- Protocol: `dotnet test tests/MCServerLauncher.ProtocolTests/MCServerLauncher.ProtocolTests.csproj /m:1`
-- Generated docs: `dotnet run --project tools/MCServerLauncher.ProtocolDocs/MCServerLauncher.ProtocolDocs.csproj -- --check`
-- V1 deletion: `pwsh -File tools/VerifyNoV1Runtime.ps1`
-- Final hygiene: `git diff --check` and `git status --short`

@@ -1,73 +1,42 @@
 ![Header Image](https://socialify.git.ci/MCSLTeam/MCServerLauncher-Future/image?description=1&descriptionEditable=Future%20version%20of%20MCSL.%20Redefined%2C%20Versatile%2C%20Easy%20to%20use.&font=Jost&logo=https%3A%2F%2Fimages.mcsl.com.cn%2Fnew%2FMCServerLauncherFuture.png&name=1&pattern=Circuit%20Board&theme=Auto)  
-English | [中文](https://github.com/MCSLTeam/MCServerLauncher-Future/blob/master/README_ZH.md)  
-</br>
-This repository only includes sources of the Daemon and the WPF Desktop Launcher. If you want to know more about the web
-frontend or Tauri launcher, just click [here](https://github.com/MCSLTeam/MCServerLauncher-Future-Web).
+English | [中文](README_ZH.md)
 
 [![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue?color=#4ec820)](LICENSE)
 ![Platform Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20|%20Linux%20|%20macOS-blue?color=#4ec820)
 
-## Feature
-
-**Efficient Instance Setup**: Simplified methods for creating new server instances.  
-
-**Console Program Compatibility**: Supports a wide range of console applications.  
-
-**Multi-language Support**: Officially supports 6 languages, making internationalization effortless.  
-
-**Multi-instance Management**: Control multiple servers simultaneously from a single interface.
-
-**Local Extension Preview**: Trusted local packages can add daemon capabilities, client UI/theme surfaces, and formal Extension Point contributions. Online marketplace, remote dependency resolution, full visual designer, and service-manager restart orchestration are future work.
+> **2.0 Full Rewrite (`feat/full-rewrite`)**: MCServerLauncher Future is being rewritten in **Rust + React (HeroUI)** as a single zero-dependency binary (`mcsl`) with an embedded pure WebUI. See [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) and [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md).
 
 ## Overview
 
-MCServerLauncher Future is the next generation of server management software, providing an intuitive interface for
-setting up, monitoring, and controlling multiple game servers and console applications. It's the evolution
-of [MCServerLauncher 2](https://github.com/MCSLTeam/MCSL2), offering enhanced compatibility and efficiency.
+MCServerLauncher Future is the next generation of server management software for Minecraft servers and general console applications, evolving from [MCServerLauncher 2](https://github.com/MCSLTeam/MCSL2).
 
-## Components
+## Architecture
 
-[.NET Daemon](https://github.com/MCSLTeam/MCServerLauncher-Future/tree/master/MCServerLauncher.Daemon): The core service
-built with .NET C#, delivering robust performance and flexibility.
+- **`mcsl` (`crates/mcsl`)**: Unified single-binary distribution launching both `mcsl-client` and `mcsl-daemon` by default, or standalone via `--daemon-only` / `--client-only`.
+- **`mcsl-daemon` (`crates/daemon`)**: Authoritative single-node runtime providing `/api/v2` WebSocket (MFP v2 JSON-RPC 2.0 + 32-byte binary frames), PTY supervision, multi-lane scheduling, and out-of-process plugins.
+- **`mcsl-client` (`crates/client`)**: Multi-node control plane with IAM/RBAC, encrypted credential vault, `/proxy/{daemon_id}/api/v2` transparent WebSocket relay with TOFU pinning, and embedded static WebUI.
+- **WebUI (`web/`)**: Pure client-side SPA built with React 19, Vite, HeroUI, Tailwind CSS v4, xterm.js, and Monaco Editor (WCO borderless PWA supported).
+- **Protocol (`mcsl-future-protocol`)**: Standalone MFP v2 specification repository kept in sync with `crates/protocol`.
 
-[Rust Daemon](https://github.com/MCSLTeam/mcsl-daemon-rs/): The core service
-built with Rust, experimental!
+## Development Requirements
 
-[WPF Launcher](https://github.com/MCSLTeam/MCServerLauncher-Future/tree/master/MCServerLauncher.WPF): A
-Windows-specific interface for connecting to daemons.
-
-[Tauri Launcher](https://github.com/MCSLTeam/MCServerLauncher-Future-Web/tree/main/apps/app): A
-cross-platform interface for connecting to daemons.
-
-[Web Panel](https://github.com/MCSLTeam/MCServerLauncher-Future-Web/tree/main/apps/web): A browser-accessible dashboard, ideal for
-non-Windows users.
-
-## System Requirements
-
-Daemon Requires [.NET Runtime 10.x](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)  
-WPF Launcher Requires [.NET Desktop Runtime 10.x](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+- **Rust**: Stable toolchain (`2024` edition, MSRV `1.85+`)
+- **Node.js & pnpm**: Node.js `24 LTS` + `pnpm` `12+`
 
 ## Contribute
 
-We are actively working on internationalization through Weblate. If you have expertise in this area, please visit <https://translate.mcsl.com.cn/engage/mcsl-future/> to contribute your efforts.  
-
-To report issues or suggest improvements,
-please [open an issue](https://github.com/MCSLTeam/MCServerLauncher-Future/issues/new/choose)
-or [submit a pull request](https://github.com/MCSLTeam/MCServerLauncher-Future/compare).
+- Translations: <https://translate.mcsl.com.cn/engage/mcsl-future/>
+- Issues: [Open an issue](https://github.com/MCSLTeam/MCServerLauncher-Future/issues/new/choose)
+- Pull Requests: [Submit a PR](https://github.com/MCSLTeam/MCServerLauncher-Future/compare)
 
 ## Contact
 
-Email: [services@mcsl.com.cn](mailto:services@mcsl.com.cn)
+- Email: [services@mcsl.com.cn](mailto:services@mcsl.com.cn)
+- QQ Group 1: [733951376](https://qm.qq.com/q/WtVCQWSBEe)
+- QQ Group 2: [1025218881](https://qm.qq.com/q/ljxb0XpSEi)
 
-QQ Group 1: [733951376](https://qm.qq.com/q/WtVCQWSBEe)
+## License
 
-QQ Group 2: [1025218881](https://qm.qq.com/q/ljxb0XpSEi)
-
-## Open Source License
-
-This project is distributed under
-the [Apache License, Version 2.0](LICENSE).
-
-## Copyright
+Distributed under the [Apache License, Version 2.0](LICENSE).
 
 Copyright © 2022-2026 MCSLTeam. All rights reserved.
