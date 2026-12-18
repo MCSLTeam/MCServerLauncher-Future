@@ -63,7 +63,24 @@ export function FirstSetupPage() {
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {t("setup.step.eula")}
             </h2>
-            <p>{t("setup.eula_body")}</p>
+            <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+              <iframe
+                src="https://future.mcsl.com.cn/eula.html"
+                title={t("setup.step.eula")}
+                className="h-64 w-full bg-white"
+              />
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t("setup.eula_body")}{" "}
+              <a
+                href="https://future.mcsl.com.cn/eula.html"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+              >
+                https://future.mcsl.com.cn/eula.html
+              </a>
+            </p>
             <Checkbox
               isSelected={accepted}
               onChange={setAccepted}
