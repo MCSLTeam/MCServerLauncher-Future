@@ -17,7 +17,6 @@
   --success: #22e8b5;
   --success-foreground: #052e23;
   --focus: #10b981;
-  --radius-3xl: 0.875rem;
 }
 
 .dark,
@@ -30,7 +29,6 @@
   --success: #22e8b5;
   --success-foreground: #052e23;
   --focus: #22e8b5;
-  --radius-3xl: 0.875rem;
 }
 
 body {
@@ -43,11 +41,11 @@ html.theme-transitioning *,
 html.theme-transitioning *::before,
 html.theme-transitioning *::after {
   transition:
-    background-color 380ms cubic-bezier(0.1, 0.9, 0.2, 1),
-    border-color 380ms cubic-bezier(0.1, 0.9, 0.2, 1),
-    color 380ms cubic-bezier(0.1, 0.9, 0.2, 1),
-    fill 380ms cubic-bezier(0.1, 0.9, 0.2, 1),
-    stroke 380ms cubic-bezier(0.1, 0.9, 0.2, 1) !important;
+    background-color 650ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    border-color 650ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    color 650ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    fill 650ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    stroke 650ms cubic-bezier(0.1, 0.9, 0.2, 1) !important;
 }
 
 /* Custom thin scrollbars adapting to light/dark theme */

@@ -38,7 +38,7 @@ export function App() {
     applyTheme();
     const timer = window.setTimeout(() => {
       root.classList.remove("theme-transitioning");
-    }, 420);
+    }, 700);
     return () => window.clearTimeout(timer);
   }, [dark]);
 

@@ -76,11 +76,7 @@ export function Card({
   children: ReactNode;
   className?: string;
 }) {
-  return (
-    <HeroCard className={`border border-[var(--border)] shadow-none ${className}`}>
-      {children}
-    </HeroCard>
-  );
+  return <HeroCard className={className}>{children}</HeroCard>;
 }
 
 export function Badge({
