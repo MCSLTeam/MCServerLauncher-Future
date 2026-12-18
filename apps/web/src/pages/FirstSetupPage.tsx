@@ -78,8 +78,8 @@ export function FirstSetupPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-4 text-[var(--foreground)] sm:p-8">
-      <Card className="relative w-full max-w-3xl gap-4 overflow-hidden p-6 sm:p-8">
+    <div className="flex min-h-screen items-stretch justify-center bg-[var(--background)] text-[var(--foreground)] sm:items-center sm:p-8">
+      <Card className="relative w-full max-w-3xl gap-4 overflow-hidden p-5 max-sm:min-h-screen max-sm:justify-between max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none sm:p-8">
         {/* Enlarged low-opacity gray watermark icon in background layer */}
         <AnimatePresence mode="wait">
           <motion.div
@@ -158,7 +158,7 @@ export function FirstSetupPage() {
         </div>
 
         {/* Animated step body */}
-        <div className="relative z-10 min-h-[340px] overflow-hidden">
+        <div className="relative z-10 min-h-[340px] px-1 py-1 max-sm:flex-1">
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={step}
