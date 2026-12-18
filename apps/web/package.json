@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
     "@mcslteam/mcsl-locales": "workspace:*",
     "@mcslteam/mcsl-protocol-ts": "workspace:*",
     "@mcslteam/mcsl-ui-kit": "workspace:*",

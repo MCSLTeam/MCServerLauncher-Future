@@ -51,6 +51,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setDark: (dark) => {
     localStorage.setItem("mcsl.theme", dark ? "dark" : "light");
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     set({ dark });
   },
   toggleDark: () => get().setDark(!get().dark),

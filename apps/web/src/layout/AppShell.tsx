@@ -49,6 +49,7 @@ export function AppShell() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   }, [dark]);
 
   useEffect(() => {

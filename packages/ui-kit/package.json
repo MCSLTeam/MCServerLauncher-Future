@@ -11,5 +11,9 @@
   },
   "devDependencies": {
     "@types/react": "^19.0.0"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9"
   }
 }
