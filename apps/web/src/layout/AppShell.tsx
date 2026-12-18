@@ -410,21 +410,19 @@ export function AppShell() {
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                isIconOnly={false}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className="w-full justify-start gap-0 overflow-hidden px-3"
+                className="w-full justify-start gap-2.5 px-3"
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    width: sidebarCollapsed ? 0 : "auto",
-                    marginLeft: sidebarCollapsed ? 0 : 10,
+                    x: sidebarCollapsed ? -8 : 0,
                   }}
-                  transition={{ duration: 0.26, ease: WINUI_EASE }}
-                  className="overflow-hidden truncate whitespace-nowrap"
+                  transition={{ duration: 0.22, ease: WINUI_EASE }}
+                  className="whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
@@ -440,21 +438,19 @@ export function AppShell() {
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                isIconOnly={false}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className="w-full justify-start gap-0 overflow-hidden px-3"
+                className="w-full justify-start gap-2.5 px-3"
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    width: sidebarCollapsed ? 0 : "auto",
-                    marginLeft: sidebarCollapsed ? 0 : 10,
+                    x: sidebarCollapsed ? -8 : 0,
                   }}
-                  transition={{ duration: 0.26, ease: WINUI_EASE }}
-                  className="overflow-hidden truncate whitespace-nowrap"
+                  transition={{ duration: 0.22, ease: WINUI_EASE }}
+                  className="whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
