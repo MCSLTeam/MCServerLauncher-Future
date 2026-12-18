@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "./layout/AppShell.tsx";
@@ -32,30 +33,34 @@ export function App() {
 
   if (!setupDone) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <FirstSetupPage />
-      </QueryClientProvider>
+      <MotionConfig reducedMotion="user">
+        <QueryClientProvider client={queryClient}>
+          <FirstSetupPage />
+        </QueryClientProvider>
+      </MotionConfig>
     );
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/instances" element={<InstancesPage />} />
-            <Route path="/instances/:id" element={<InstanceDetailPage />} />
-            <Route path="/create" element={<CreateInstancePage />} />
-            <Route path="/daemons" element={<DaemonsPage />} />
-            <Route path="/downloads" element={<DownloadsPage />} />
-            <Route path="/extensions" element={<ExtensionsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/help" element={<HelpPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <MotionConfig reducedMotion="user">
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/instances" element={<InstancesPage />} />
+              <Route path="/instances/:id" element={<InstanceDetailPage />} />
+              <Route path="/create" element={<CreateInstancePage />} />
+              <Route path="/daemons" element={<DaemonsPage />} />
+              <Route path="/downloads" element={<DownloadsPage />} />
+              <Route path="/extensions" element={<ExtensionsPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/help" element={<HelpPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </MotionConfig>
   );
 }

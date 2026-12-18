@@ -412,17 +412,19 @@ export function AppShell() {
                 variant={active ? "primary" : "ghost"}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className="w-full justify-start gap-2.5 px-3"
+                className={`relative h-10 justify-start px-3 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-10 min-w-10" : "w-full"
+                }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    x: sidebarCollapsed ? -8 : 0,
+                    x: sidebarCollapsed ? -6 : 0,
                   }}
-                  transition={{ duration: 0.22, ease: WINUI_EASE }}
-                  className="whitespace-nowrap"
+                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  className="pointer-events-none absolute left-10 whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
@@ -440,17 +442,19 @@ export function AppShell() {
                 variant={active ? "primary" : "ghost"}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className="w-full justify-start gap-2.5 px-3"
+                className={`relative h-10 justify-start px-3 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-10 min-w-10" : "w-full"
+                }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
                   initial={false}
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
-                    x: sidebarCollapsed ? -8 : 0,
+                    x: sidebarCollapsed ? -6 : 0,
                   }}
-                  transition={{ duration: 0.22, ease: WINUI_EASE }}
-                  className="whitespace-nowrap"
+                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  className="pointer-events-none absolute left-10 whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
@@ -472,9 +476,9 @@ export function AppShell() {
 
           <motion.div
             key={location.pathname}
-            initial={{ opacity: 0, y: 24 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.42, ease: WINUI_EASE }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           >
             <Outlet />
           </motion.div>

@@ -89,7 +89,7 @@ export function CreateInstancePage() {
           key={step}
           initial={{ opacity: 0, x: 18 }}
           animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.36, ease: [0.1, 0.9, 0.2, 1] }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         >
             {step === 1 && (
               <div className="space-y-2">
