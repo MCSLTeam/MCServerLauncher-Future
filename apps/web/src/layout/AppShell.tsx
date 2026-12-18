@@ -82,6 +82,7 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
   const [isDraggingPill, setIsDraggingPill] = useState(false);
+  const [isPressingPill, setIsPressingPill] = useState(false);
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
   const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
   const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
@@ -200,6 +201,7 @@ export function AppShell() {
     e.currentTarget.setPointerCapture(e.pointerId);
     measureSlots();
     pointerStartRef.current = { x: e.clientX, y: e.clientY, moved: false };
+    setIsPressingPill(true);
     setDragMoreIndex(null);
   }
 
@@ -242,6 +244,7 @@ export function AppShell() {
     const wasDrag = start.moved;
 
     setIsDraggingPill(false);
+    setIsPressingPill(false);
     setDragCenterX(null);
     setDragSlotIndex(null);
     setDragMoreIndex(null);
@@ -281,6 +284,7 @@ export function AppShell() {
   function handlePillPointerCancel() {
     pointerStartRef.current = null;
     setIsDraggingPill(false);
+    setIsPressingPill(false);
     setDragCenterX(null);
     setDragSlotIndex(null);
     setDragMoreIndex(null);
@@ -529,7 +533,7 @@ export function AppShell() {
           <div className="flex w-full justify-start">
             <motion.nav
               initial={false}
-              animate={{ scale: isDraggingPill ? 1.02 : 1 }}
+              animate={{ scale: isPressingPill || isDraggingPill ? 1.02 : 1 }}
               transition={{ duration: 0.22, ease: WINUI_EASE }}
               style={{
                 backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
@@ -562,8 +566,8 @@ export function AppShell() {
                           : {
                               x: getSlotRestStyle(activeSlotIndex).x,
                               width: getSlotRestStyle(activeSlotIndex).width,
-                              scaleX: 1,
-                              scaleY: 1,
+                              scaleX: isPressingPill ? 1.14 : 1,
+                              scaleY: isPressingPill ? 1.32 : 1,
                             }
                       }
                       transition={
@@ -589,7 +593,9 @@ export function AppShell() {
                           backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
                         }}
                         className={`block h-full w-full rounded-full backdrop-blur-md backdrop-saturate-150 ${
-                          isDraggingPill ? "shadow-[0_6px_24px_rgba(34,232,181,0.42)]" : ""
+                          isPressingPill || isDraggingPill
+                            ? "shadow-[0_6px_24px_rgba(34,232,181,0.42)]"
+                            : ""
                         }`}
                       />
                     </motion.span>
