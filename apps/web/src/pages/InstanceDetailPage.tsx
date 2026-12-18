@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 
 import { BinaryFrameKind } from "@mcslteam/mcsl-protocol-ts";
-import { Badge, Button, Card, EmptyState, Input, PageHeader } from "@mcslteam/mcsl-ui-kit";
+import { Badge, Button, Card, EmptyState, Input, PageHeader, TextArea } from "@mcslteam/mcsl-ui-kit";
 
 import type { DirEntry, ProcessSnapshot } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -467,11 +467,12 @@ export function InstanceDetailPage() {
                   </Button>
                 </div>
               </div>
-              <textarea
+              <TextArea
                 value={editingContent}
                 onChange={(e) => setEditingContent(e.target.value)}
                 rows={14}
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs outline-none focus:border-[#3359FD] dark:border-slate-700 dark:bg-slate-950"
+                fullWidth
+                className="font-mono text-xs"
               />
             </Card>
           ) : (
@@ -492,13 +493,14 @@ export function InstanceDetailPage() {
                     {entries.map((entry) => (
                       <tr key={entry.name}>
                         <td className="px-4 py-2.5">
-                          <button
-                            type="button"
+                          <Button
+                            size="sm"
+                            variant="ghost"
                             onClick={() => void handleOpenFile(entry)}
-                            className="font-medium text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+                            className="px-2 font-medium text-[#3359FD] dark:text-[#7c97ff]"
                           >
                             {entry.name}
-                          </button>
+                          </Button>
                         </td>
                         <td className="px-4 py-2.5 text-xs text-slate-500">
                           {entry.is_dir ? t("detail.files.dir") : t("detail.files.file")}
@@ -541,11 +543,12 @@ export function InstanceDetailPage() {
       {tab === "settings" && (
         <Card className="space-y-3 p-5">
           <label className="text-sm font-semibold">{t("detail.settings.json_label")}</label>
-          <textarea
+          <TextArea
             value={settingsJson}
             onChange={(e) => setSettingsJson(e.target.value)}
             rows={10}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs outline-none focus:border-[#3359FD] dark:border-slate-700 dark:bg-slate-950"
+            fullWidth
+            className="font-mono text-xs"
           />
           <div className="flex items-center gap-3">
             <Button variant="primary" size="sm" onClick={() => void handleSaveSettings()}>
@@ -560,11 +563,12 @@ export function InstanceDetailPage() {
       {tab === "rules" && (
         <Card className="space-y-3 p-5">
           <label className="text-sm font-semibold">{t("detail.rules.json_label")}</label>
-          <textarea
+          <TextArea
             value={rulesJson}
             onChange={(e) => setRulesJson(e.target.value)}
             rows={10}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 p-3 font-mono text-xs outline-none focus:border-[#3359FD] dark:border-slate-700 dark:bg-slate-950"
+            fullWidth
+            className="font-mono text-xs"
           />
           <div className="flex items-center gap-3">
             <Button variant="primary" size="sm" onClick={() => void handleSaveRules()}>

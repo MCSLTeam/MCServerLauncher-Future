@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from "@mcslteam/mcsl-locales";
-import { Button, Card, Input } from "@mcslteam/mcsl-ui-kit";
+import { Checkbox, Button, Card, Input } from "@mcslteam/mcsl-ui-kit";
 
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
@@ -64,14 +64,12 @@ export function FirstSetupPage() {
               {t("setup.step.eula")}
             </h2>
             <p>{t("setup.eula_body")}</p>
-            <label className="flex cursor-pointer items-center gap-2">
-              <input
-                type="checkbox"
-                checked={accepted}
-                onChange={(e) => setAccepted(e.target.checked)}
-              />
-              <span>{t("setup.eula_accept")}</span>
-            </label>
+            <Checkbox isSelected={accepted} onChange={setAccepted}>
+              <Checkbox.Control>
+                <Checkbox.Indicator />
+              </Checkbox.Control>
+              <Checkbox.Content>{t("setup.eula_accept")}</Checkbox.Content>
+            </Checkbox>
           </div>
         )}
 

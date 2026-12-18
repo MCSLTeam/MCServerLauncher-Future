@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { Button, Card, Input, PageHeader } from "@mcslteam/mcsl-ui-kit";
+import { Button, Card, Input, ListBox, PageHeader, Select } from "@mcslteam/mcsl-ui-kit";
 
 import type { RuntimeRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -99,30 +99,63 @@ export function CreateInstancePage() {
 
         {step === 2 && (
           <div className="space-y-4">
-            <select
-              value={selectedRuntimeId}
-              onChange={(e) => setSelectedRuntimeId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+            <Select
+              selectedKey={selectedRuntimeId || "__none__"}
+              onSelectionChange={(key) =>
+                setSelectedRuntimeId(key === "__none__" || key === null ? "" : String(key))
+              }
+              fullWidth
             >
-              <option value="">{t("create.runtime_none")}</option>
-              {runtimes.map((rt) => (
-                <option key={rt.id} value={rt.id}>
-                  {rt.kind} {rt.version} — {rt.executable_path}
-                </option>
-              ))}
-            </select>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBox.Item id="__none__" textValue={t("create.runtime_none")}>
+                    {t("create.runtime_none")}
+                  </ListBox.Item>
+                  {runtimes.map((rt) => (
+                    <ListBox.Item
+                      key={rt.id}
+                      id={rt.id}
+                      textValue={`${rt.kind} ${rt.version} — ${rt.executable_path}`}
+                    >
+                      {rt.kind} {rt.version} — {rt.executable_path}
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
 
             <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800">
-              <select
-                value={newKind}
-                onChange={(e) => setNewKind(e.target.value as typeof newKind)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              <Select
+                selectedKey={newKind}
+                onSelectionChange={(key) => {
+                  if (key) setNewKind(String(key) as typeof newKind);
+                }}
               >
-                <option value="java">Java</option>
-                <option value="node">Node.js</option>
-                <option value="python">Python</option>
-                <option value="dotnet">.NET</option>
-              </select>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="java" textValue="Java">
+                      Java
+                    </ListBox.Item>
+                    <ListBox.Item id="node" textValue="Node.js">
+                      Node.js
+                    </ListBox.Item>
+                    <ListBox.Item id="python" textValue="Python">
+                      Python
+                    </ListBox.Item>
+                    <ListBox.Item id="dotnet" textValue=".NET">
+                      .NET
+                    </ListBox.Item>
+                  </ListBox>
+                </Select.Popover>
+              </Select>
               <Input
                 value={newVersion}
                 onChange={(e) => setNewVersion(e.target.value)}
