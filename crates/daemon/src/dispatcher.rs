@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mcsl_core::domain::{InstanceRecord, OperationStatus, RuntimeKind};
+use mcsl_core::domain::{DesiredState, InstanceRecord, OperationStatus, RuntimeKind};
 use mcsl_core::repository::{
     InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository, RepositoryError,
 };
@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::auth::AuthManager;
 use crate::events::{EventHub, parse_cursor};
 use crate::file_session::FileSessionManager;
+use crate::process::{ProcessError, ProcessManager};
 use crate::services::{
     AuditLog, HOOK_POINTS, InstanceMetaStore, RuntimeManager, SubscriptionLedger, WebhookManager,
     WebhookRecord,
@@ -70,6 +71,7 @@ pub struct DaemonState {
     pub store: Arc<InMemoryStore>,
     pub events: Arc<EventHub>,
     pub uploads: Arc<FileSessionManager>,
+    pub processes: Arc<ProcessManager>,
     pub auth: Arc<AuthManager>,
     pub runtimes: Arc<RuntimeManager>,
     pub webhooks: Arc<WebhookManager>,
@@ -88,12 +90,15 @@ impl Default for DaemonState {
 
 impl DaemonState {
     pub fn new() -> Self {
+        let events = Arc::new(EventHub::default());
+        let processes = Arc::new(ProcessManager::new(Arc::clone(&events)));
         Self {
             node_id: Uuid::new_v4(),
             start_timestamp_ms: now_ms(),
             store: Arc::new(InMemoryStore::new()),
-            events: Arc::new(EventHub::default()),
+            events,
             uploads: Arc::new(FileSessionManager::new()),
+            processes,
             auth: Arc::new(AuthManager::new()),
             runtimes: Arc::new(RuntimeManager::new()),
             webhooks: Arc::new(WebhookManager::new()),
@@ -230,6 +235,46 @@ fn map_fs_error(id: RequestId, err: ScopedFsError) -> String {
             io_err.to_string(),
             DaemonErrorKind::Storage,
             daemon_error_code::STORAGE_IO_ERROR,
+        ),
+    }
+}
+
+fn map_process_error(id: RequestId, err: ProcessError) -> String {
+    match err {
+        ProcessError::ConsoleNotAttachable => error_json(
+            Some(id),
+            error_code::CONFLICT,
+            "console is not attachable (log-only after restart or process not running)",
+            DaemonErrorKind::Conflict,
+            daemon_error_code::CONSOLE_NOT_ATTACHABLE,
+        ),
+        ProcessError::AlreadyRunning => error_json(
+            Some(id),
+            error_code::CONFLICT,
+            "instance process is already running",
+            DaemonErrorKind::Conflict,
+            daemon_error_code::INVALID_STATE,
+        ),
+        ProcessError::NotRunning => error_json(
+            Some(id),
+            error_code::CONFLICT,
+            "instance process is not running",
+            DaemonErrorKind::Conflict,
+            daemon_error_code::INVALID_STATE,
+        ),
+        ProcessError::SessionNotFound => error_json(
+            Some(id),
+            error_code::NOT_FOUND,
+            "console session not found",
+            DaemonErrorKind::NotFound,
+            daemon_error_code::SESSION_NOT_FOUND,
+        ),
+        ProcessError::SpawnFailed(msg) | ProcessError::Io(msg) => error_json(
+            Some(id),
+            error_code::INTERNAL_ERROR,
+            msg,
+            DaemonErrorKind::Internal,
+            daemon_error_code::INTERNAL_ERROR,
         ),
     }
 }
@@ -1523,6 +1568,309 @@ fn dispatch_request_inner(
                 Ok(removed) => ok_json(id, json!({ "instance_id": removed.id })),
                 Err(err) => map_repo_error(id, err),
             }
+        }
+        "mcsl.instance.start" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let program = match get_string(params, "program") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let args: Vec<String> = params
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cwd = params.get("cwd").and_then(Value::as_str);
+            match state
+                .processes
+                .start(instance_id, &program, &args, cwd, now_ms)
+            {
+                Ok(snap) => {
+                    if let Some(mut inst) =
+                        InstanceRepository::get(state.store.as_ref(), instance_id)
+                    {
+                        let expected = inst.version;
+                        inst.desired_state = DesiredState::Running;
+                        inst.observed_state = snap.observed_state;
+                        inst.updated_at_ms = now_ms();
+                        let _ =
+                            InstanceRepository::update_cas(state.store.as_ref(), expected, inst);
+                    }
+                    ok_json(
+                        id,
+                        json!({
+                            "instance_id": snap.instance_id,
+                            "pid": snap.pid,
+                            "observed_state": snap.observed_state,
+                            "console_attachable": snap.console_attachable,
+                            "log_only_after_restart": snap.log_only_after_restart,
+                        }),
+                    )
+                }
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.stop" | "mcsl.instance.halt" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let result = if req.method == "mcsl.instance.halt" {
+                state.processes.halt(instance_id)
+            } else {
+                state.processes.stop(instance_id)
+            };
+            match result {
+                Ok(snap) => {
+                    if let Some(mut inst) =
+                        InstanceRepository::get(state.store.as_ref(), instance_id)
+                    {
+                        let expected = inst.version;
+                        inst.desired_state = DesiredState::Stopped;
+                        inst.observed_state = snap.observed_state;
+                        inst.updated_at_ms = now_ms();
+                        let _ =
+                            InstanceRepository::update_cas(state.store.as_ref(), expected, inst);
+                    }
+                    ok_json(
+                        id,
+                        json!({
+                            "instance_id": snap.instance_id,
+                            "observed_state": snap.observed_state,
+                        }),
+                    )
+                }
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.restart" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let program = match get_string(params, "program") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let _ = state.processes.stop(instance_id);
+            let args: Vec<String> = params
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            match state
+                .processes
+                .start(instance_id, &program, &args, None, now_ms)
+            {
+                Ok(snap) => ok_json(
+                    id,
+                    json!({
+                        "instance_id": snap.instance_id,
+                        "pid": snap.pid,
+                        "observed_state": snap.observed_state,
+                    }),
+                ),
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.process.get" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let snap = state.processes.status(instance_id);
+            ok_json(
+                id,
+                json!({
+                    "instance_id": snap.instance_id,
+                    "pid": snap.pid,
+                    "observed_state": snap.observed_state,
+                    "console_attachable": snap.console_attachable,
+                    "log_only_after_restart": snap.log_only_after_restart,
+                    "exit_code": snap.exit_code,
+                }),
+            )
+        }
+        "mcsl.instance.command.send" => {
+            let (instance_id, command) = match (
+                get_uuid(params, "instance_id"),
+                get_string(params, "command"),
+            ) {
+                (Ok(i), Ok(c)) => (i, c),
+                _ => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "instance_id and command are required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.processes.send_command(instance_id, &command) {
+                Ok(()) => ok_json(id, json!({ "sent": true })),
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.log.get" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(100);
+            ok_json(
+                id,
+                json!({
+                    "instance_id": instance_id,
+                    "lines": state.processes.get_logs(instance_id, limit),
+                }),
+            )
+        }
+        "mcsl.instance.console.open" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            match state.processes.open_console(instance_id, cols, rows) {
+                Ok(s) => ok_json(
+                    id,
+                    json!({
+                        "session_id": s.session_id,
+                        "instance_id": s.instance_id,
+                        "cols": s.cols,
+                        "rows": s.rows,
+                    }),
+                ),
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.console.resize" => {
+            let session_id = match get_uuid(params, "session_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let cols = params.get("cols").and_then(Value::as_u64).unwrap_or(80) as u16;
+            let rows = params.get("rows").and_then(Value::as_u64).unwrap_or(24) as u16;
+            match state.processes.resize_console(session_id, cols, rows) {
+                Ok(s) => ok_json(
+                    id,
+                    json!({
+                        "session_id": s.session_id,
+                        "cols": s.cols,
+                        "rows": s.rows,
+                    }),
+                ),
+                Err(err) => map_process_error(id, err),
+            }
+        }
+        "mcsl.instance.console.close" => {
+            let session_id = match get_uuid(params, "session_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            ok_json(
+                id,
+                json!({ "session_id": session_id, "closed": state.processes.close_console(session_id) }),
+            )
         }
         "mcsl.operation.list" => ok_json(
             id,
