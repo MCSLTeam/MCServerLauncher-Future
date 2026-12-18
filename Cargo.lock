@@ -991,7 +991,6 @@ dependencies = [
 name = "mcsl-client"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "axum",
  "futures-util",
  "hex",
@@ -1025,7 +1024,6 @@ dependencies = [
 name = "mcsl-daemon"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "axum",
  "mcsl-core",
  "mcsl-plugin-sdk",
@@ -1045,7 +1043,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "tokio",
  "uuid",
 ]
 

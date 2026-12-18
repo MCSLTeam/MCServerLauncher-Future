@@ -5,12 +5,16 @@ on:
     branches: ["feat/full-rewrite", "master", "main"]
     paths:
       - "crates/**"
+      - "apps/web/**"
+      - "packages/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "crates/**"
+      - "apps/web/**"
+      - "packages/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/rust.yml"
@@ -23,7 +27,21 @@ jobs:
     name: Format, Clippy & Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "pnpm"
+
+      - name: Build WebUI assets for rust-embed
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm --filter @mcslteam/mcsl-web build
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
