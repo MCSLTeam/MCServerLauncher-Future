@@ -2,11 +2,8 @@
 
 ## Read Order
 
-1. [PROJECT_PLAN.md](PROJECT_PLAN.md)
-2. [RULES.md](RULES.md)
-3. [EXECUTE_PLAN.md](EXECUTE_PLAN.md)
-4. [AGENTS.md](AGENTS.md)
-5. [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) & [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)
+1. [AGENTS.md](AGENTS.md)
+2. [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) & [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)
 
 ## Conduct Summary
 

@@ -1,58 +1,28 @@
-# MCServerLauncher-Future Agent Guide
+# MCServerLauncher Future — Agent & Developer Guide
 
-Guide for agents working on MCServerLauncher-Future (`feat/full-rewrite` / 2.0 Rust + WebUI rewrite).
+Authoritative specifications:
+- System Design (SDS v2.4): [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md)
+- Engineering & Migration Spec: [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)
+- Wire Protocol: `MCSLTeam/mcsl-future-protocol` (MFP v2)
 
-## Fast Start
+## Stack & Baseline
 
-1. Read [PROJECT_PLAN.md](PROJECT_PLAN.md) for product direction, scope, and fixed invariants.
-2. Read [RULES.md](RULES.md) and declare touched areas before making changes.
-3. Read [EXECUTE_PLAN.md](EXECUTE_PLAN.md) for current phase status and backlog.
-4. Read [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) (SDS v2.4) and [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md) for architecture details.
-5. Use [CLAUDE.md](CLAUDE.md) as the compact index when context is tight.
+- **Rust**: 2024 Edition (`rust-version = "1.85"`), Tokio, Axum 0.8, SeaORM (SQLite default / PostgreSQL optional), `rust-embed`
+- **Web**: Node.js 24 LTS, pnpm 12 Workspace (`apps/*`, `packages/*`, no Turborepo), React 19, TypeScript, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, Monaco Editor
+- **Retired (Do Not Reintroduce)**: `.NET`, `WPF`, `Tauri`, `Next.js`, `Turborepo`, `shadcn/ui`
 
-Common touched areas: `docs`, `agent-docs`, `protocol`, `core`, `daemon`, `client`, `mcsl`, `plugin-sdk`, `web`, `packages`, `ecosystem`, `workflow`.
-
-## Project Overview
-
-- **Repository**: `MCServerLauncher-Future`
-- **Backend / Single Binary**: Rust (2024 Edition, `rust-version = "1.85"`), Tokio, Axum, SeaORM (SQLite/PostgreSQL), `rust-embed`
-- **Frontend**: React 19, TypeScript, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, Monaco Editor (pnpm Workspace, no Turborepo)
-- **Protocol**: MFP v2 over `/api/v2` WebSocket (JSON-RPC 2.0 + 32-byte binary frames)
-- **License**: Apache-2.0 (`MCSLTeam`, 2022-2026)
-
-## Essential Commands
-
-```bash
-# Rust workspace
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo run -p mcsl -- --help
-
-# pnpm workspace (Node.js 24 LTS + pnpm 12)
-pnpm install
-pnpm typecheck
-pnpm lint
-pnpm test
-pnpm build:web
-
-# Final hygiene
-git diff --check
-git status --short --branch
-```
-
-## Project Structure
+## Repository Layout
 
 ```text
 MCServerLauncher-Future/
-├── Cargo.toml                 # Cargo Workspace (Rust 2024 Edition)
+├── Cargo.toml                 # Cargo Workspace
 ├── package.json               # pnpm Workspace root scripts
 ├── pnpm-workspace.yaml        # apps/*, packages/*
-├── .github/workflows/         # Path-isolated Rust & Web CI workflows
-├── docs/                      # SDS v2.4, Engineering Spec, and notices
+├── .github/workflows/         # Path-isolated Rust & Web CI
+├── docs/                      # SDS v2.4 & Engineering Spec
 ├── schemas/                   # Extension & protocol JSON Schemas
 ├── crates/
-│   ├── protocol/              # MFP v2 types, 32-byte binary frames, 106 RPCs, 8 events, rpc.discover
+│   ├── protocol/              # MFP v2 types, 32B binary frames, 106 RPCs, 8 events, rpc.discover
 │   ├── core/                  # Domain models, SeaORM repositories, Scoped FS
 │   ├── daemon/                # mcsl-daemon (/api/v2, P0/P1/P2 scheduler, PTY, Log-only recovery)
 │   ├── client/                # mcsl-client (IAM/RBAC, /proxy/{daemon_id}/api/v2 + TOFU, rust-embed WebUI)
@@ -69,8 +39,27 @@ MCServerLauncher-Future/
     └── ui-kit/                # Shared HeroUI theme tokens & components
 ```
 
-## Commit & Review Discipline
+## Architectural Invariants
+
+- **Strict Crate DAG**: `crates/protocol` has **no** HTTP, SQL/ORM, Tokio, or OS process dependencies. `crates/client` depends on `crates/protocol` and **never** couples to `crates/daemon` or `crates/core` internals.
+- **Sole `/api/v2` Endpoint**: JSON-RPC 2.0 + 32-byte binary frames over WebSocket; no V1 fallback. Use `Subscribe-Buffer + Snapshot + Cursor` (`mcsl.event.replay`) and `P0` / `P1` / `P2` priority outbound scheduling (`mcsl.file.upload.ack` bounded window).
+- **State & Security**: Keep `Desired State`, `Observed Process State`, and `Service Health State` strictly separated. Enforce Scoped FS path containment in `crates/core` / `crates/daemon` (frontend validation is UX-only). Run out-of-process plugins behind Capability Broker + OS sandbox boundaries.
+
+## Verification & Commits
+
+```bash
+# Rust
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# Web / pnpm
+pnpm typecheck
+pnpm lint
+pnpm test
+
+# Hygiene
+git diff --check
+```
 
 - Use Conventional Commits: `type(scope): subject`.
-- Never bypass `crates/protocol` dependency purity or couple `crates/client` directly to `crates/daemon` internals.
-- Keep `AGENTS.md`, `CLAUDE.md`, `RULES.md`, `PROJECT_PLAN.md`, and `EXECUTE_PLAN.md` synchronized with any structural changes.
