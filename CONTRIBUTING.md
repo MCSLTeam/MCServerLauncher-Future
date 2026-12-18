@@ -3,6 +3,7 @@
 ## Read Order
 
 1. [AGENTS.md](AGENTS.md)
+2. [CLA.md](CLA.md) — Required for all Pull Requests under our `AGPL-3.0-only` + Commercial dual-licensing model (`Apache-2.0` for SDK/protocol crates).
 
 ## Conduct Summary
 

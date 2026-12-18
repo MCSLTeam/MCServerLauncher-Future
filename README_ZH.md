@@ -8,7 +8,7 @@
 
 简体中文 | [English](README.md)
 
-[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-4ec820?style=flat-square)](LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20Commercial-4ec820?style=flat-square)](LICENSE)
 ![平台](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?style=flat-square&logo=rust)
 ![WebUI](https://img.shields.io/badge/WebUI-React%2019%20%2B%20HeroUI-61dafb?style=flat-square&logo=react)
@@ -49,6 +49,8 @@ MCServerLauncher Future 是新一代服务器管理软件，作为 [MCServerLaun
 
 ## 开源许可证
 
-本项目采用 [Apache License, Version 2.0](LICENSE) 进行分发。
+- **核心程序**（`mcsl`、`mcsl-daemon`、`mcsl-client`、`apps/*`）：采用 [GNU Affero General Public License v3.0 only](LICENSE)（`AGPL-3.0-only`）许可。如需闭源商用、OEM 贴牌或 SaaS 托管豁免，请联系 [services@mcsl.com.cn](mailto:services@mcsl.com.cn) 获取商业许可。
+- **SDK 与协议库**（`crates/protocol`、`crates/plugin-sdk`、`@mcslteam/mcsl-protocol-ts`）：采用 [Apache License, Version 2.0](LICENSE-APACHE)（`Apache-2.0`）许可。
+- **贡献协议**：向本仓库提交 Pull Request 即表示同意 [MCSLTeam CLA](CLA.md)。
 
 版权所有 © 2022-2026 MCSLTeam。保留所有权利。

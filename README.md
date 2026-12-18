@@ -8,7 +8,7 @@
 
 English | [简体中文](README_ZH.md)
 
-[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-4ec820?style=flat-square)](LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20Commercial-4ec820?style=flat-square)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?style=flat-square&logo=rust)
 ![WebUI](https://img.shields.io/badge/WebUI-React%2019%20%2B%20HeroUI-61dafb?style=flat-square&logo=react)
@@ -49,6 +49,8 @@ MCServerLauncher Future is the next generation of server management software for
 
 ## License
 
-Distributed under the [Apache License, Version 2.0](LICENSE).
+- **Core Applications** (`mcsl`, `mcsl-daemon`, `mcsl-client`, `apps/*`): Licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). For closed-source commercial, OEM, or hosted SaaS licensing without AGPL-3.0 obligations, please contact [services@mcsl.com.cn](mailto:services@mcsl.com.cn).
+- **SDK & Protocol Libraries** (`crates/protocol`, `crates/plugin-sdk`, `@mcslteam/mcsl-protocol-ts`): Licensed under the [Apache License, Version 2.0](LICENSE-APACHE) (`Apache-2.0`).
+- **Contributions**: By submitting a Pull Request, you agree to the [MCSLTeam CLA](CLA.md).
 
 Copyright © 2022-2026 MCSLTeam. All rights reserved.
