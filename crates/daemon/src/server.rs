@@ -8,7 +8,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use mcsl_protocol::PROTOCOL_VERSION;
-use mcsl_protocol::frame::{DEFAULT_MAX_CHUNK_SIZE, decode_frame};
+use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, decode_frame};
 use serde_json::json;
 use tracing::{debug, warn};
 
@@ -81,6 +81,19 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>) {
                                     len = frame.payload.len(),
                                     "received valid MFP v2 binary frame"
                                 );
+                                if frame.header.kind == BinaryFrameKind::UploadChunk {
+                                    let ack = state.uploads.write_chunk(
+                                        frame.header.session_id,
+                                        frame.header.offset,
+                                        frame.payload,
+                                    );
+                                    if let Ok(ack_json) = serde_json::to_string(&ack)
+                                        && tx.try_send(Lane::P0, OutboundFrame::Text(ack_json)).is_err()
+                                    {
+                                        warn!("closing slow /api/v2 WebSocket client due to P0 backpressure on upload ack");
+                                        break;
+                                    }
+                                }
                             }
                             Err(err) => {
                                 warn!(error = %err, "rejected invalid MFP v2 binary frame");
