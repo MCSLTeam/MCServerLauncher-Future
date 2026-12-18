@@ -356,11 +356,11 @@ export function AppShell() {
       <motion.aside
         initial={false}
         animate={{ width: sidebarCollapsed ? 56 : 240 }}
-        transition={{ duration: 0.24, ease: WINUI_EASE }}
+        transition={{ duration: 0.28, ease: WINUI_EASE }}
         className="hidden shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex"
       >
         <div
-          className={`flex shrink-0 items-center border-b border-[var(--border)] transition-all duration-200 ${
+          className={`flex shrink-0 items-center border-b border-[var(--border)] ${
             sidebarCollapsed ? "flex-col gap-2 px-1.5 py-2.5" : "h-14 justify-between gap-2 px-3"
           }`}
         >
@@ -369,9 +369,9 @@ export function AppShell() {
               <div className="flex min-w-0 items-center gap-2.5">
                 <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
                 <motion.span
-                  initial={{ opacity: 0, x: -6 }}
+                  initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, ease: WINUI_EASE }}
+                  transition={{ duration: 0.26, ease: WINUI_EASE }}
                   className="truncate text-base font-bold tracking-tight"
                 >
                   MCSL
@@ -403,17 +403,17 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className={`flex flex-1 flex-col gap-1 ${sidebarCollapsed ? "px-1.5 py-2" : "p-2"}`}>
+        <nav className="flex flex-1 flex-col gap-1 p-2">
           {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
             const active = isPathActive(to, end);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                isIconOnly={sidebarCollapsed}
+                isIconOnly={false}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`overflow-hidden ${sidebarCollapsed ? "mx-auto" : "w-full justify-start"}`}
+                className="w-full justify-start gap-0 overflow-hidden px-3"
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
@@ -421,9 +421,10 @@ export function AppShell() {
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
                     width: sidebarCollapsed ? 0 : "auto",
+                    marginLeft: sidebarCollapsed ? 0 : 10,
                   }}
-                  transition={{ duration: 0.2, ease: WINUI_EASE }}
-                  className={`truncate whitespace-nowrap ${sidebarCollapsed ? "hidden" : ""}`}
+                  transition={{ duration: 0.26, ease: WINUI_EASE }}
+                  className="overflow-hidden truncate whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
@@ -432,21 +433,17 @@ export function AppShell() {
           })}
         </nav>
 
-        <div
-          className={`flex flex-col gap-1 border-t border-[var(--border)] ${
-            sidebarCollapsed ? "px-1.5 py-2" : "p-2"
-          }`}
-        >
+        <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
           {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => {
             const active = isPathActive(to);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
-                isIconOnly={sidebarCollapsed}
+                isIconOnly={false}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`overflow-hidden ${sidebarCollapsed ? "mx-auto" : "w-full justify-start"}`}
+                className="w-full justify-start gap-0 overflow-hidden px-3"
               >
                 <Icon className="h-4 w-4 shrink-0" />
                 <motion.span
@@ -454,9 +451,10 @@ export function AppShell() {
                   animate={{
                     opacity: sidebarCollapsed ? 0 : 1,
                     width: sidebarCollapsed ? 0 : "auto",
+                    marginLeft: sidebarCollapsed ? 0 : 10,
                   }}
-                  transition={{ duration: 0.2, ease: WINUI_EASE }}
-                  className={`truncate whitespace-nowrap ${sidebarCollapsed ? "hidden" : ""}`}
+                  transition={{ duration: 0.26, ease: WINUI_EASE }}
+                  className="overflow-hidden truncate whitespace-nowrap"
                 >
                   {t(labelKey)}
                 </motion.span>
