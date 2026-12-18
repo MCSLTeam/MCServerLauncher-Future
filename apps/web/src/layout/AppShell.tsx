@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -85,15 +85,34 @@ export function AppShell() {
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
   const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
   const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
-  const [groupWidth, setGroupWidth] = useState(0);
+  const [slotRects, setSlotRects] = useState<Array<{ left: number; width: number }>>([]);
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
   const pillGroupRef = useRef<HTMLDivElement>(null);
+  const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
   const moreMenuRef = useRef<HTMLDivElement>(null);
-  const moreBtnRef = useRef<HTMLDivElement>(null);
 
   const isDetailPage = location.pathname.startsWith("/instances/");
   const isMoreRouteActive = MOBILE_MORE_ITEMS.some((item) => isPathActive(item.to));
+
+  const measureSlots = () => {
+    const measured = slotRefs.current.map((el) =>
+      el ? { left: el.offsetLeft, width: el.offsetWidth } : { left: 0, width: 0 },
+    );
+    if (measured.some((m) => m.width > 0)) {
+      setSlotRects(measured);
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (!mobileNavExpanded || isDetailPage) return;
+    measureSlots();
+    const group = pillGroupRef.current;
+    if (!group || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureSlots());
+    ro.observe(group);
+    return () => ro.disconnect();
+  }, [mobileNavExpanded, isDetailPage, locale]);
 
   useEffect(() => {
     setMobileNavExpanded(true);
@@ -130,26 +149,27 @@ export function AppShell() {
   const activeSlotIndex = isMoreRouteActive || mobileOpen ? 3 : activePrimaryIndex;
 
   function getSlotInfo(clientX: number) {
-    const rect = pillGroupRef.current?.getBoundingClientRect();
-    const moreRect = moreBtnRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return { x: 0, width: 0, slot: 0 };
-
-    const moreW = moreRect?.width ?? 40;
-    const primaryTotalW = rect.width - moreW;
-    const primaryItemW = primaryTotalW / MOBILE_PRIMARY_ITEMS.length;
-    const relX = clientX - rect.left;
-
-    if (relX >= primaryTotalW) {
-      return { x: primaryTotalW, width: moreW, slot: 3 };
-    }
-
-    const clampedIdx = Math.max(
-      0,
-      Math.min(MOBILE_PRIMARY_ITEMS.length - 1, Math.floor(relX / primaryItemW)),
+    const groupEl = pillGroupRef.current;
+    if (!groupEl) return { x: 0, slot: 0 };
+    const rect = groupEl.getBoundingClientRect();
+    const scale = groupEl.offsetWidth > 0 ? rect.width / groupEl.offsetWidth : 1;
+    const relX = (clientX - rect.left) / scale;
+    const rects = slotRefs.current.map((el) =>
+      el ? { left: el.offsetLeft, width: el.offsetWidth } : { left: 0, width: 0 },
     );
-    const rawLeft = relX - primaryItemW / 2;
-    const clampedLeft = Math.max(0, Math.min(rect.width - primaryItemW, rawLeft));
-    return { x: clampedLeft, width: primaryItemW, slot: clampedIdx };
+
+    let slot = 0;
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (relX >= r.left) slot = i;
+    }
+    const target = rects[slot] ?? { left: 0, width: 40 };
+    const maxLeft = Math.max(0, groupEl.offsetWidth - target.width);
+    const x =
+      slot === 3
+        ? target.left
+        : Math.max(0, Math.min(maxLeft, relX - target.width / 2));
+    return { x, slot };
   }
 
   function getMoreIndexFromClientY(clientX: number, clientY: number) {
@@ -164,24 +184,20 @@ export function AppShell() {
   }
 
   function getSlotRestStyle(slot: number) {
-    const rect = pillGroupRef.current?.getBoundingClientRect();
-    const moreRect = moreBtnRef.current?.getBoundingClientRect();
-    const totalW = rect?.width ?? groupWidth;
-    if (slot === 3) {
-      const moreW = moreRect?.width ?? 40;
-      return { x: Math.max(0, totalW - moreW), width: moreW };
+    const idx = Math.max(0, Math.min(3, slot));
+    const el = slotRefs.current[idx];
+    if (el && el.offsetWidth > 0) {
+      return { x: el.offsetLeft, width: el.offsetWidth };
     }
-    const moreW = moreRect?.width ?? 40;
-    const primaryItemW = (totalW - moreW) / MOBILE_PRIMARY_ITEMS.length;
-    return { x: Math.max(0, slot) * primaryItemW, width: primaryItemW };
+    const cached = slotRects[idx];
+    return cached ? { x: cached.left, width: cached.width } : { x: 0, width: 0 };
   }
 
   function handlePillPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (!mobileNavExpanded) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    measureSlots();
     const info = getSlotInfo(e.clientX);
-    const totalW = pillGroupRef.current?.getBoundingClientRect().width ?? 0;
-    setGroupWidth(totalW);
     setIsDraggingPill(true);
     setDragCenterX(info.x);
     setDragSlotIndex(info.slot);
@@ -194,8 +210,6 @@ export function AppShell() {
   function handlePillPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!isDraggingPill) return;
     const info = getSlotInfo(e.clientX);
-    const totalW = pillGroupRef.current?.getBoundingClientRect().width ?? 0;
-    setGroupWidth(totalW);
 
     const hoveredMore = mobileOpen ? getMoreIndexFromClientY(e.clientX, e.clientY) : null;
     setDragMoreIndex(hoveredMore);
@@ -512,7 +526,8 @@ export function AppShell() {
                   onPointerCancel={handlePillPointerCancel}
                   className="relative flex flex-1 touch-none select-none items-center gap-1"
                 >
-                  {(activeSlotIndex >= 0 || isDraggingPill) && (
+                  {(activeSlotIndex >= 0 || isDraggingPill) &&
+                    (slotRects[Math.max(0, activeSlotIndex)]?.width ?? 0) > 0 && (
                     <motion.span
                       initial={false}
                       animate={{
@@ -523,7 +538,7 @@ export function AppShell() {
                         width:
                           isDraggingPill && dragSlotIndex !== null
                             ? getSlotRestStyle(dragSlotIndex).width
-                            : getSlotRestStyle(activeSlotIndex).width || "25%",
+                            : getSlotRestStyle(activeSlotIndex).width,
                         scaleX: isDraggingPill ? 1.1 : 1,
                         scaleY: isDraggingPill ? 1.24 : 1,
                       }}
@@ -545,13 +560,19 @@ export function AppShell() {
                       }`}
                     />
                   )}
-                  {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }, idx) => {
+                  {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon }, idx) => {
                     const highlighted =
                       isDraggingPill && dragSlotIndex !== null
                         ? dragSlotIndex === idx
                         : activeSlotIndex === idx;
                     return (
-                      <div key={to} className="relative flex flex-1">
+                      <div
+                        key={to}
+                        ref={(el) => {
+                          slotRefs.current[idx] = el;
+                        }}
+                        className="relative flex flex-1"
+                      >
                         <Button
                           size="sm"
                           variant="ghost"
@@ -565,7 +586,12 @@ export function AppShell() {
                       </div>
                     );
                   })}
-                  <div ref={moreBtnRef} className="relative flex shrink-0">
+                  <div
+                    ref={(el) => {
+                      slotRefs.current[3] = el;
+                    }}
+                    className="relative flex shrink-0"
+                  >
                     <Button
                       size="sm"
                       variant="ghost"
