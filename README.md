@@ -1,8 +1,19 @@
-![Header Image](https://socialify.git.ci/MCSLTeam/MCServerLauncher-Future/image?description=1&descriptionEditable=Future%20version%20of%20MCSL.%20Redefined%2C%20Versatile%2C%20Easy%20to%20use.&font=Jost&logo=https%3A%2F%2Fimages.mcsl.com.cn%2Fnew%2FMCServerLauncherFuture.png&name=1&pattern=Circuit%20Board&theme=Auto)  
-English | [中文](README_ZH.md)
+<div align="center">
 
-[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue?color=#4ec820)](LICENSE)
-![Platform Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20|%20Linux%20|%20macOS-blue?color=#4ec820)
+<img src="https://images.mcsl.com.cn/new/MCServerLauncherFuture.png" alt="MCServerLauncher Future Logo" width="112" height="112" />
+
+# MCServerLauncher Future
+
+**Next-generation server management suite — Redefined, Versatile, Easy to use.**
+
+English | [简体中文](README_ZH.md)
+
+[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-4ec820?style=flat-square)](LICENSE)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?style=flat-square&logo=rust)
+![WebUI](https://img.shields.io/badge/WebUI-React%2019%20%2B%20HeroUI-61dafb?style=flat-square&logo=react)
+
+</div>
 
 > **2.0 Full Rewrite (`feat/full-rewrite`)**: MCServerLauncher Future is being rewritten in **Rust + React (HeroUI)** as a single zero-dependency binary (`mcsl`) with an embedded pure WebUI. See [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) and [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md).
 
@@ -25,7 +36,7 @@ MCServerLauncher Future is the next generation of server management software for
 
 ## Contribute
 
-- ~~Translations: <https://translate.mcsl.com.cn/engage/mcsl-future/>~~
+- Translations: <https://translate.mcsl.com.cn/engage/mcsl-future/>
 - Issues: [Open an issue](https://github.com/MCSLTeam/MCServerLauncher-Future/issues/new/choose)
 - Pull Requests: [Submit a PR](https://github.com/MCSLTeam/MCServerLauncher-Future/compare)
 

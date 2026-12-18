@@ -1,8 +1,19 @@
-![大头图](https://socialify.git.ci/MCSLTeam/MCServerLauncher-Future/image?description=1&descriptionEditable=MCSL%E7%9A%84%E5%85%A8%E6%96%B0%E7%89%88%E6%9C%AC%E3%80%82%E5%AE%8C%E5%85%A8%E9%87%8D%E6%96%B0%E8%AE%BE%E8%AE%A1%EF%BC%8C%E5%8A%9F%E8%83%BD%E5%85%A8%E9%9D%A2%EF%BC%8C%E7%AE%80%E5%8D%95%E4%B8%8A%E6%89%8B%E3%80%82&font=Jost&logo=https%3A%2F%2Fimages.mcsl.com.cn%2Fnew%2FMCServerLauncherFuture.png&name=1&pattern=Circuit%20Board&theme=Auto)  
-中文 | [English](README.md)
+<div align="center">
 
-[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue?color=#4ec820)](LICENSE)
-![平台 Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20|%20Linux%20|%20macOS-blue?color=#4ec820)
+<img src="https://images.mcsl.com.cn/new/MCServerLauncherFuture.png" alt="MCServerLauncher Future Logo" width="112" height="112" />
+
+# MCServerLauncher Future
+
+**新一代 Minecraft 与通用控制台服务器管理套件 —— 全新设计、功能全面、简单上手。**
+
+简体中文 | [English](README.md)
+
+[![Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-4ec820?style=flat-square)](LICENSE)
+![平台](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue?style=flat-square)
+![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?style=flat-square&logo=rust)
+![WebUI](https://img.shields.io/badge/WebUI-React%2019%20%2B%20HeroUI-61dafb?style=flat-square&logo=react)
+
+</div>
 
 > **2.0 全量重构（`feat/full-rewrite`）**：MCServerLauncher Future 正在基于 **Rust + React (HeroUI)** 进行全量重构，交付内嵌纯 WebUI 的零依赖单文件产物（`mcsl`）。详见 [docs/mcsl-future-rewrite.md](docs/mcsl-future-rewrite.md) 与 [docs/mcsl-future-rewrite-engineering.md](docs/mcsl-future-rewrite-engineering.md)。
 
