@@ -1,19 +1,44 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Globe, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ExternalLink,
+  Server,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 
-import { LOCALE_LABELS, SUPPORTED_LOCALES } from "@mcslteam/mcsl-locales";
-import { Button, Card, Checkbox, Input, Label } from "@mcslteam/mcsl-ui-kit";
+import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from "@mcslteam/mcsl-locales";
+import { Button, Card, Checkbox, Input, Label, ListBox, Select } from "@mcslteam/mcsl-ui-kit";
 
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
 
 const EULA_URL = "https://future.mcsl.com.cn/eula.html";
 
+const stepVariants = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    x: direction > 0 ? 28 : -28,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    x: direction > 0 ? -28 : 28,
+  }),
+};
+
 export function FirstSetupPage() {
   const { locale, setLocale, setSetupDone, t } = useUiStore();
   const { addNode, connectNode } = useMfpStore();
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [accepted, setAccepted] = useState(false);
   const [endpoint, setEndpoint] = useState("ws://127.0.0.1:11452/api/v2");
   const [token, setToken] = useState("");
@@ -22,9 +47,16 @@ export function FirstSetupPage() {
   const steps = [
     { id: 1 as const, label: t("setup.step.welcome"), icon: Sparkles },
     { id: 2 as const, label: t("setup.step.eula"), icon: ShieldCheck },
-    { id: 3 as const, label: t("setup.step.language"), icon: Globe },
-    { id: 4 as const, label: t("setup.step.daemon"), icon: Server },
+    { id: 3 as const, label: t("setup.step.daemon"), icon: Server },
   ];
+
+  const ActiveIcon = steps[step - 1].icon;
+
+  function goToStep(next: 1 | 2 | 3) {
+    if (next === step) return;
+    setDirection(next > step ? 1 : -1);
+    setStep(next);
+  }
 
   async function handleFinish(connect: boolean) {
     setFinishing(true);
@@ -45,12 +77,24 @@ export function FirstSetupPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 sm:p-8 dark:bg-slate-950">
-      <Card className="w-full max-w-2xl gap-6 p-6 sm:p-8">
-        {/* Header */}
-        <div className="flex items-center gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
-            <img src="/logo.svg" alt="MCSL Future" className="h-8 w-8" />
-          </div>
+      <Card className="relative w-full max-w-2xl overflow-hidden gap-6 p-6 sm:p-8">
+        {/* Enlarged low-opacity watermark icon in background layer */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`bg-${step}`}
+            initial={{ opacity: 0, scale: 0.9, rotate: -6 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            exit={{ opacity: 0, scale: 1.05 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none absolute -bottom-10 -right-10 z-0 text-[#3359FD] opacity-[0.05] dark:text-[#22E8B5] dark:opacity-[0.08]"
+          >
+            <ActiveIcon className="h-64 w-64 stroke-[1.25]" />
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Header — bare logo without any box shell */}
+        <div className="relative z-10 flex items-center gap-3">
+          <img src="/logo.svg" alt="MCSL Future" className="h-10 w-10 shrink-0" />
           <div className="min-w-0">
             <h1 className="truncate text-xl font-bold tracking-tight">
               {t("app.name")} <span className="text-[#3359FD]">{t("app.brand")}</span>
@@ -61,182 +105,184 @@ export function FirstSetupPage() {
           </div>
         </div>
 
-        {/* Animated stepper */}
-        <div className="space-y-3">
-          <div className="grid grid-cols-4 gap-2">
+        {/* Stepper */}
+        <div className="relative z-10 space-y-3">
+          <div className="grid grid-cols-3 gap-2">
             {steps.map(({ id, label, icon: Icon }) => {
               const done = id < step;
               const active = id === step;
               return (
-                <button
+                <Button
                   key={id}
-                  type="button"
-                  onClick={() => {
-                    if (id <= step || (step === 2 && accepted)) setStep(id);
-                  }}
-                  disabled={id > step && !(id === 3 && accepted)}
-                  className="group flex flex-col items-center gap-1.5 text-center transition-opacity disabled:cursor-default disabled:opacity-60"
+                  variant="ghost"
+                  size="sm"
+                  isDisabled={id > step && !(id === 3 && accepted)}
+                  onClick={() => goToStep(id)}
+                  className={`h-auto justify-center gap-2 py-2 ${
+                    active
+                      ? "text-[#3359FD] dark:text-[#7c97ff]"
+                      : done
+                        ? "text-emerald-700 dark:text-[#22E8B5]"
+                        : "text-slate-400 dark:text-slate-500"
+                  }`}
                 >
-                  <div
-                    className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold transition-all duration-300 ${
-                      done
-                        ? "border-[#22E8B5] bg-[#22E8B5] text-emerald-950"
-                        : active
-                          ? "scale-105 border-[#3359FD] bg-[#3359FD] text-white"
-                          : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
-                    }`}
-                  >
-                    {done ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
-                  </div>
-                  <span
-                    className={`w-full truncate text-[11px] font-medium transition-colors ${
-                      active
-                        ? "text-[#3359FD] dark:text-[#7c97ff]"
-                        : done
-                          ? "text-slate-700 dark:text-slate-200"
-                          : "text-slate-400 dark:text-slate-500"
-                    }`}
-                  >
-                    {label}
-                  </span>
-                </button>
+                  {done ? (
+                    <Check className="h-4 w-4 shrink-0 text-[#22E8B5]" />
+                  ) : (
+                    <Icon className="h-4 w-4 shrink-0" />
+                  )}
+                  <span className="truncate text-xs font-medium">{label}</span>
+                </Button>
               );
             })}
           </div>
           <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#3359FD] to-[#22E8B5] transition-all duration-500 ease-out"
-              style={{ width: `${(step / steps.length) * 100}%` }}
+            <motion.div
+              className="h-full rounded-full bg-gradient-to-r from-[#3359FD] to-[#22E8B5]"
+              initial={false}
+              animate={{ width: `${(step / steps.length) * 100}%` }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
             />
           </div>
         </div>
 
-        {/* Step body with smooth entrance transition */}
-        <div key={step} className="animate-setup-step min-h-[280px] space-y-4">
-          {step === 1 && (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <img src="/logo.svg" alt="MCSL Future" className="mb-5 h-20 w-20" />
-              <h2 className="text-xl font-bold">{t("setup.title")}</h2>
-              <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                {t("setup.welcome_body")}
-              </p>
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-semibold">{t("setup.step.eula")}</h2>
-                <a
-                  href={EULA_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#3359FD] hover:underline dark:text-[#7c97ff]"
-                >
-                  <span>{EULA_URL}</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                </a>
-              </div>
-
-              {/* Crop out VuePress's fixed top navbar (64px) inside an overflow-hidden frame */}
-              <div className="h-72 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800">
-                <iframe
-                  src={EULA_URL}
-                  title={t("setup.step.eula")}
-                  className="-mt-16 h-[calc(100%+64px)] w-full border-0 bg-white"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <Checkbox
-                  isSelected={accepted}
-                  onChange={setAccepted}
-                  className="flex-row items-center gap-2.5"
-                >
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  <Checkbox.Content>
-                    <Label>{t("setup.eula_accept")}</Label>
-                  </Checkbox.Content>
-                </Checkbox>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {t("setup.eula_body")}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-4 py-4">
-              <div>
-                <h2 className="text-base font-semibold">{t("setup.step.language")}</h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  {t("setup.language_body")}
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {SUPPORTED_LOCALES.map((loc) => {
-                  const selected = locale === loc;
-                  return (
-                    <Button
-                      key={loc}
-                      variant={selected ? "primary" : "secondary"}
-                      onClick={() => setLocale(loc)}
-                      className="h-14 justify-between px-5 text-sm"
+        {/* Animated step body */}
+        <div className="relative z-10 min-h-[290px] overflow-hidden">
+          <AnimatePresence mode="wait" custom={direction}>
+            <motion.div
+              key={step}
+              custom={direction}
+              variants={stepVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="space-y-4"
+            >
+              {step === 1 && (
+                <div className="flex flex-col items-center justify-center gap-6 py-4 text-center">
+                  <img src="/logo.svg" alt="MCSL Future" className="h-20 w-20" />
+                  <div>
+                    <h2 className="text-xl font-bold">{t("setup.title")}</h2>
+                    <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                      {t("setup.welcome_body")}
+                    </p>
+                  </div>
+                  <div className="w-full max-w-xs space-y-1.5 text-left">
+                    <Label className="text-xs font-medium">{t("settings.language")}</Label>
+                    <Select
+                      fullWidth
+                      selectedKey={locale}
+                      onSelectionChange={(key) => {
+                        if (key) setLocale(String(key) as Locale);
+                      }}
                     >
-                      <span>{LOCALE_LABELS[loc]}</span>
-                      {selected && <Check className="h-4 w-4 text-[#22E8B5]" />}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                      <Select.Trigger>
+                        <Select.Value />
+                        <Select.Indicator />
+                      </Select.Trigger>
+                      <Select.Popover>
+                        <ListBox>
+                          {SUPPORTED_LOCALES.map((loc) => (
+                            <ListBox.Item key={loc} id={loc} textValue={LOCALE_LABELS[loc]}>
+                              {LOCALE_LABELS[loc]}
+                            </ListBox.Item>
+                          ))}
+                        </ListBox>
+                      </Select.Popover>
+                    </Select>
+                  </div>
+                </div>
+              )}
 
-          {step === 4 && (
-            <div className="space-y-4 py-2">
-              <div>
-                <h2 className="text-base font-semibold">{t("setup.step.daemon")}</h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  {t("setup.daemon_body")}
-                </p>
-              </div>
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">{t("daemons.endpoint")}</Label>
-                  <Input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
+              {step === 2 && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-base font-semibold">{t("setup.step.eula")}</h2>
+                    <a
+                      href={EULA_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+                    >
+                      <span>{EULA_URL}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                    </a>
+                  </div>
+
+                  <div className="h-72 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800">
+                    <iframe
+                      src={EULA_URL}
+                      title={t("setup.step.eula")}
+                      className="-mt-16 h-[calc(100%+64px)] w-full border-0 bg-white"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <Checkbox
+                      isSelected={accepted}
+                      onChange={setAccepted}
+                      className="flex-row items-center gap-2.5"
+                    >
+                      <Checkbox.Control>
+                        <Checkbox.Indicator />
+                      </Checkbox.Control>
+                      <Checkbox.Content>
+                        <Label>{t("setup.eula_accept")}</Label>
+                      </Checkbox.Content>
+                    </Checkbox>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      {t("setup.eula_body")}
+                    </span>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium">{t("daemons.token")}</Label>
-                  <Input
-                    type="password"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder={t("daemons.token")}
-                  />
+              )}
+
+              {step === 3 && (
+                <div className="space-y-4 py-2">
+                  <div>
+                    <h2 className="text-base font-semibold">{t("setup.step.daemon")}</h2>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                      {t("setup.daemon_body")}
+                    </p>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">{t("daemons.endpoint")}</Label>
+                      <Input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium">{t("daemons.token")}</Label>
+                      <Input
+                        type="password"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                        placeholder={t("daemons.token")}
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between border-t border-slate-200 pt-5 dark:border-slate-800">
+        <div className="relative z-10 flex items-center justify-between border-t border-slate-200 pt-5 dark:border-slate-800">
           <Button variant="ghost" size="sm" onClick={() => setSetupDone(true)}>
             {t("setup.skip")}
           </Button>
           <div className="flex items-center gap-2">
             {step > 1 && (
-              <Button onClick={() => setStep((s) => ((s - 1) as 1 | 2 | 3 | 4))}>
+              <Button onClick={() => goToStep((step - 1) as 1 | 2 | 3)}>
                 <ArrowLeft className="h-4 w-4" />
                 {t("action.back")}
               </Button>
             )}
-            {step < 4 ? (
+            {step < 3 ? (
               <Button
                 variant="primary"
-                onClick={() => setStep((s) => ((s + 1) as 1 | 2 | 3 | 4))}
+                onClick={() => goToStep((step + 1) as 1 | 2 | 3)}
                 disabled={step === 2 && !accepted}
               >
                 {t("action.next")}
