@@ -320,7 +320,6 @@ export function InstanceDetailPage() {
 
       <PageHeader
         title={instance?.name ?? id}
-        subtitle={id}
         actions={
           <>
             {proc && (

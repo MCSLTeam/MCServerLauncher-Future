@@ -70,7 +70,7 @@ export function CreateInstancePage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title={t("create.title")} subtitle={t("create.subtitle")} />
+      <PageHeader title={t("create.title")} />
 
       <div className="flex flex-wrap gap-2">
         {(

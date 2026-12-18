@@ -10,20 +10,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PlusCircle,
-  RefreshCw,
   Server,
   Settings,
   Sun,
-  Wifi,
-  WifiOff,
   Workflow,
 } from "lucide-react";
 
 import { LOCALE_LABELS, type TranslationKey } from "@mcslteam/mcsl-locales";
 import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
-import { Button, Card } from "@mcslteam/mcsl-ui-kit";
+import { Button } from "@mcslteam/mcsl-ui-kit";
 
-import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
 
 const NAV_ITEMS: Array<{ to: string; labelKey: TranslationKey; icon: typeof Home; end?: boolean }> =
@@ -46,7 +42,6 @@ export function AppShell() {
   const location = useLocation();
   const { locale, dark, sidebarCollapsed, toggleLocale, toggleDark, toggleSidebar, t } =
     useUiStore();
-  const { connState, refreshInstances, disconnect } = useMfpStore();
 
   function isPathActive(to: string, end?: boolean) {
     if (end) return location.pathname === to;
@@ -152,48 +147,7 @@ export function AppShell() {
       </motion.aside>
 
       <main className="flex-1 overflow-y-auto p-6 lg:p-8">
-        <div className="mx-auto max-w-6xl space-y-6">
-          <Card className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              {connState === "connected" ? (
-                <>
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#22E8B5]" />
-                  <Wifi className="h-4 w-4 text-[var(--brand-text)]" />
-                  <span>{t("status.connected")}</span>
-                </>
-              ) : (
-                <>
-                  <span className="h-2.5 w-2.5 rounded-full bg-neutral-400" />
-                  <WifiOff className="h-4 w-4 text-[var(--muted)]" />
-                  <span className="text-[var(--muted)]">
-                    {connState === "connecting"
-                      ? t("status.connecting")
-                      : connState === "reconnecting"
-                        ? t("status.reconnecting")
-                        : t("status.disconnected")}
-                  </span>
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {connState === "connected" ? (
-                <>
-                  <Button size="sm" onClick={() => void refreshInstances()}>
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    {t("action.refresh")}
-                  </Button>
-                  <Button size="sm" onClick={disconnect}>
-                    {t("action.disconnect")}
-                  </Button>
-                </>
-              ) : (
-                <Button size="sm" variant="primary" onClick={() => navigate("/daemons")}>
-                  {t("action.connect")}
-                </Button>
-              )}
-            </div>
-          </Card>
-
+        <div className="mx-auto max-w-6xl">
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}

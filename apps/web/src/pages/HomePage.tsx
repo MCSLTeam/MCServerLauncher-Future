@@ -45,7 +45,7 @@ export function HomePage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("home.title")} subtitle={t("home.subtitle")} />
+      <PageHeader title={t("home.title")} />
 
       {/* WPF-aligned Announcement Card */}
       <Card className="gap-2 p-6">

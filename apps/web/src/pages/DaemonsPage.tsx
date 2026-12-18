@@ -43,7 +43,7 @@ export function DaemonsPage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("daemons.title")} subtitle={t("daemons.subtitle")} />
+      <PageHeader title={t("daemons.title")} />
 
       {/* WPF-aligned Filter Bar */}
       <div className="flex flex-wrap items-center justify-end gap-2">

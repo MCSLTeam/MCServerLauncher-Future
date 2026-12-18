@@ -12,7 +12,7 @@ export function SettingsPage() {
 
   return (
     <section className="space-y-6">
-      <PageHeader title={t("settings.title")} subtitle={t("settings.subtitle")} />
+      <PageHeader title={t("settings.title")} />
 
       {/* WPF-aligned grouped SettingCard layout */}
       <div className="space-y-3">
@@ -108,7 +108,7 @@ export function HelpPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title={t("help.title")} subtitle={t("help.subtitle")} />
+      <PageHeader title={t("help.title")} />
 
       <Card className="flex-row items-center gap-4 p-6">
         <img src="/logo.svg" alt="MCSL Future" className="h-12 w-12 shrink-0" />

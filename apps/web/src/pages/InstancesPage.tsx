@@ -66,7 +66,6 @@ export function InstancesPage() {
     <section className="space-y-5">
       <PageHeader
         title={t("instances.title")}
-        subtitle={t("instances.subtitle")}
         actions={
           <Link to="/create">
             <Button variant="primary" size="sm">

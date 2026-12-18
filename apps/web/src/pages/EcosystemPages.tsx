@@ -18,7 +18,6 @@ export function DownloadsPage() {
     <section className="space-y-5">
       <PageHeader
         title={t("downloads.title")}
-        subtitle={t("downloads.subtitle")}
         actions={
           <Button size="sm" disabled>
             <RefreshCw className="h-3.5 w-3.5" />
@@ -106,7 +105,6 @@ export function ExtensionsPage() {
     <section className="space-y-5">
       <PageHeader
         title={t("extensions.title")}
-        subtitle={t("extensions.subtitle")}
         actions={
           <Button size="sm" onClick={() => void refresh()} disabled={connState !== "connected"}>
             <RefreshCw className="h-3.5 w-3.5" />
