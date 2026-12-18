@@ -22,9 +22,10 @@ export function App() {
   const hasMountedTheme = useRef(false);
 
   useEffect(() => {
+    const root = document.documentElement;
     const applyTheme = () => {
-      document.documentElement.classList.toggle("dark", dark);
-      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      root.classList.toggle("dark", dark);
+      root.setAttribute("data-theme", dark ? "dark" : "light");
     };
 
     if (!hasMountedTheme.current) {
@@ -33,14 +34,12 @@ export function App() {
       return;
     }
 
-    const doc = document as Document & {
-      startViewTransition?: (cb: () => void) => unknown;
-    };
-    if (typeof doc.startViewTransition === "function") {
-      doc.startViewTransition(applyTheme);
-    } else {
-      applyTheme();
-    }
+    root.classList.add("theme-transitioning");
+    applyTheme();
+    const timer = window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+    }, 420);
+    return () => window.clearTimeout(timer);
   }, [dark]);
 
   useEffect(() => {
