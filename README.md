@@ -25,7 +25,7 @@ MCServerLauncher Future is the next generation of server management software for
 
 ## Contribute
 
-- Translations: <https://translate.mcsl.com.cn/engage/mcsl-future/>
+- ~~Translations: <https://translate.mcsl.com.cn/engage/mcsl-future/>~~
 - Issues: [Open an issue](https://github.com/MCSLTeam/MCServerLauncher-Future/issues/new/choose)
 - Pull Requests: [Submit a PR](https://github.com/MCSLTeam/MCServerLauncher-Future/compare)
 
