@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use axum::extract::ws::{Message as AxumMsg, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
@@ -66,6 +66,7 @@ async fn list_nodes(State(state): State<Arc<ClientState>>) -> impl IntoResponse 
 
 async fn ws_proxy(
     Path(daemon_id): Path<Uuid>,
+    RawQuery(raw_query): RawQuery,
     ws: WebSocketUpgrade,
     State(state): State<Arc<ClientState>>,
 ) -> impl IntoResponse {
@@ -80,7 +81,10 @@ async fn ws_proxy(
             .into_response();
     };
 
-    let upstream_url = node.endpoint_url;
+    let upstream_url = match raw_query {
+        Some(q) if !q.is_empty() => format!("{}?{q}", node.endpoint_url),
+        _ => node.endpoint_url,
+    };
     ws.on_upgrade(move |client_socket| relay_socket(client_socket, daemon_id, upstream_url))
         .into_response()
 }

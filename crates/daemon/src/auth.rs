@@ -34,6 +34,24 @@ impl AuthManager {
         Self::default()
     }
 
+    /// Register an explicit token string (e.g. a configured bootstrap root token).
+    pub fn register_token(
+        &self,
+        token: impl Into<String>,
+        permissions: Vec<String>,
+        expires_at_ms: i64,
+    ) -> TokenRecord {
+        let token = token.into();
+        let record = TokenRecord {
+            token: token.clone(),
+            permissions,
+            expires_at_ms,
+        };
+        let mut guard = self.tokens.lock().expect("mutex poisoned");
+        guard.insert(token, record.clone());
+        record
+    }
+
     /// Issue a new random scoped token valid for `ttl_ms` milliseconds.
     pub fn issue(&self, permissions: Vec<String>, ttl_ms: i64, now_ms: i64) -> TokenRecord {
         let token = format!("mcsl_{}", Uuid::new_v4().simple());

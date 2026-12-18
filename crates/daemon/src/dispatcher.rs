@@ -32,6 +32,33 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// Connection-scoped permission snapshot captured at WebSocket upgrade time.
+#[derive(Debug, Clone)]
+pub struct ConnectionContext {
+    pub principal: String,
+    pub permissions: Vec<String>,
+}
+
+impl ConnectionContext {
+    pub fn full_access() -> Self {
+        Self {
+            principal: "local-admin".to_owned(),
+            permissions: vec!["*".to_owned()],
+        }
+    }
+
+    pub fn from_permissions(principal: impl Into<String>, permissions: Vec<String>) -> Self {
+        Self {
+            principal: principal.into(),
+            permissions,
+        }
+    }
+
+    pub fn allows(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|p| p == "*" || p == permission)
+    }
+}
+
 /// Shared daemon runtime state for HTTP and WebSocket handlers.
 pub struct DaemonState {
     pub node_id: Uuid,
@@ -40,6 +67,7 @@ pub struct DaemonState {
     pub events: Arc<EventHub>,
     pub uploads: Arc<FileSessionManager>,
     pub auth: Arc<AuthManager>,
+    pub require_auth: bool,
     pub data_fs: Option<ScopedFs>,
 }
 
@@ -58,6 +86,7 @@ impl DaemonState {
             events: Arc::new(EventHub::default()),
             uploads: Arc::new(FileSessionManager::new()),
             auth: Arc::new(AuthManager::new()),
+            require_auth: false,
             data_fs: None,
         }
     }
@@ -65,6 +94,20 @@ impl DaemonState {
     pub fn with_data_root(mut self, root: impl AsRef<Path>) -> Result<Self, ScopedFsError> {
         self.data_fs = Some(ScopedFs::new(root)?);
         Ok(self)
+    }
+
+    /// Enable mandatory token authentication on `/api/v2`.
+    pub fn with_require_auth(mut self, require_auth: bool) -> Self {
+        self.require_auth = require_auth;
+        self
+    }
+
+    /// Enable mandatory authentication and register a bootstrap root token with wildcard access.
+    pub fn with_root_token(mut self, token: impl Into<String>) -> Self {
+        self.require_auth = true;
+        self.auth
+            .register_token(token, vec!["*".to_owned()], i64::MAX / 2);
+        self
     }
 }
 
@@ -195,9 +238,12 @@ pub struct DispatchOutcome {
     pub trailing_binary: Option<Vec<u8>>,
 }
 
-/// Dispatch a raw JSON-RPC 2.0 text message, optionally returning a trailing binary frame
-/// (used by `mcsl.file.download.read` to follow the JSON-RPC response with `DownloadChunk`).
-pub fn dispatch_text_with_binary(state: &DaemonState, raw: &str) -> DispatchOutcome {
+/// Dispatch a raw JSON-RPC 2.0 text message with an explicit connection permission snapshot.
+pub fn dispatch_text_with_context(
+    state: &DaemonState,
+    raw: &str,
+    ctx: &ConnectionContext,
+) -> DispatchOutcome {
     let req: RpcRequest = match serde_json::from_str(raw) {
         Ok(req) => req,
         Err(err) => {
@@ -213,7 +259,18 @@ pub fn dispatch_text_with_binary(state: &DaemonState, raw: &str) -> DispatchOutc
             };
         }
     };
-    dispatch_request_with_binary(state, req)
+    let mut trailing_binary = None;
+    let response = dispatch_request_inner(state, req, ctx, &mut trailing_binary);
+    DispatchOutcome {
+        response,
+        trailing_binary,
+    }
+}
+
+/// Dispatch a raw JSON-RPC 2.0 text message, optionally returning a trailing binary frame
+/// (used by `mcsl.file.download.read` to follow the JSON-RPC response with `DownloadChunk`).
+pub fn dispatch_text_with_binary(state: &DaemonState, raw: &str) -> DispatchOutcome {
+    dispatch_text_with_context(state, raw, &ConnectionContext::full_access())
 }
 
 /// Dispatch a raw JSON-RPC 2.0 text message against [`DaemonState`].
@@ -229,7 +286,12 @@ pub fn dispatch_request(state: &DaemonState, req: RpcRequest) -> String {
 /// Dispatch a parsed [`RpcRequest`] against [`DaemonState`], preserving any trailing binary frame.
 pub fn dispatch_request_with_binary(state: &DaemonState, req: RpcRequest) -> DispatchOutcome {
     let mut trailing_binary = None;
-    let response = dispatch_request_inner(state, req, &mut trailing_binary);
+    let response = dispatch_request_inner(
+        state,
+        req,
+        &ConnectionContext::full_access(),
+        &mut trailing_binary,
+    );
     DispatchOutcome {
         response,
         trailing_binary,
@@ -239,6 +301,7 @@ pub fn dispatch_request_with_binary(state: &DaemonState, req: RpcRequest) -> Dis
 fn dispatch_request_inner(
     state: &DaemonState,
     req: RpcRequest,
+    ctx: &ConnectionContext,
     trailing_binary: &mut Option<Vec<u8>>,
 ) -> String {
     if let Err(reason) = req.validate() {
@@ -261,6 +324,16 @@ fn dispatch_request_inner(
         );
     }
 
+    if !ctx.allows(&req.method) {
+        return error_json(
+            Some(req.id),
+            error_code::PERMISSION_DENIED,
+            format!("Permission denied for method: {}", req.method),
+            DaemonErrorKind::Permission,
+            daemon_error_code::PERMISSION_DENIED,
+        );
+    }
+
     let id = req.id;
     let params = &req.params;
 
@@ -277,7 +350,7 @@ fn dispatch_request_inner(
                 "arch": std::env::consts::ARCH,
             }),
         ),
-        "mcsl.auth.permissions.get" => ok_json(id, json!({ "permissions": ["*"] })),
+        "mcsl.auth.permissions.get" => ok_json(id, json!({ "permissions": ctx.permissions })),
         "mcsl.auth.token.issue" => {
             let permissions: Vec<String> = params
                 .get("permissions")
@@ -288,7 +361,17 @@ fn dispatch_request_inner(
                         .map(ToOwned::to_owned)
                         .collect()
                 })
-                .unwrap_or_else(|| vec!["*".to_owned()]);
+                .unwrap_or_else(|| ctx.permissions.clone());
+            // Enforce non-escalation: callers cannot mint permissions they do not hold.
+            if let Some(forbidden) = permissions.iter().find(|p| !ctx.allows(p)) {
+                return error_json(
+                    Some(id),
+                    error_code::PERMISSION_DENIED,
+                    format!("Cannot issue token with unheld permission: {forbidden}"),
+                    DaemonErrorKind::Permission,
+                    daemon_error_code::PERMISSION_DENIED,
+                );
+            }
             let ttl_ms = params
                 .get("ttl_ms")
                 .and_then(Value::as_i64)
@@ -1111,5 +1194,54 @@ mod tests {
         assert_eq!(replay["result"]["gap_detected"], false);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn enforces_rbac_permissions_and_prevents_escalation() {
+        let state = DaemonState::new();
+        let restricted = ConnectionContext::from_permissions(
+            "limited",
+            vec![
+                "mcsl.daemon.ping".to_owned(),
+                "mcsl.auth.token.issue".to_owned(),
+            ],
+        );
+
+        let allowed: Value = serde_json::from_str(
+            &dispatch_text_with_context(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"a1","method":"mcsl.daemon.ping","params":{}}"#,
+                &restricted,
+            )
+            .response,
+        )
+        .unwrap();
+        assert!(allowed["result"]["time"].as_i64().unwrap() > 0);
+
+        let denied: Value = serde_json::from_str(
+            &dispatch_text_with_context(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"a2","method":"mcsl.file.delete","params":{"path":"a.txt"}}"#,
+                &restricted,
+            )
+            .response,
+        )
+        .unwrap();
+        assert_eq!(denied["error"]["code"], error_code::PERMISSION_DENIED);
+        assert_eq!(
+            denied["error"]["data"]["daemon_error_code"],
+            daemon_error_code::PERMISSION_DENIED
+        );
+
+        let escalated: Value = serde_json::from_str(
+            &dispatch_text_with_context(
+                &state,
+                r#"{"jsonrpc":"2.0","id":"a3","method":"mcsl.auth.token.issue","params":{"permissions":["*"]}}"#,
+                &restricted,
+            )
+            .response,
+        )
+        .unwrap();
+        assert_eq!(escalated["error"]["code"], error_code::PERMISSION_DENIED);
     }
 }

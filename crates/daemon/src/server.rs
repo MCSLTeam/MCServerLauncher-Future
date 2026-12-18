@@ -1,9 +1,11 @@
 //! Axum HTTP metadata endpoints and `/api/v2` WebSocket transport for `mcsl-daemon`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
@@ -12,7 +14,7 @@ use mcsl_protocol::frame::{BinaryFrameKind, DEFAULT_MAX_CHUNK_SIZE, decode_frame
 use serde_json::json;
 use tracing::{debug, warn};
 
-use crate::dispatcher::{DaemonState, dispatch_text_with_binary, now_ms};
+use crate::dispatcher::{ConnectionContext, DaemonState, dispatch_text_with_context, now_ms};
 use crate::scheduler::{Lane, LaneCapacities, OutboundFrame, channel};
 
 /// Build the Axum [`Router`] exposing `/`, `/info`, and `/api/v2`.
@@ -35,14 +37,49 @@ async fn root_info(State(state): State<Arc<DaemonState>>) -> impl IntoResponse {
     }))
 }
 
-async fn ws_upgrade(
-    ws: WebSocketUpgrade,
-    State(state): State<Arc<DaemonState>>,
-) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+fn extract_token(query: &HashMap<String, String>, headers: &HeaderMap) -> Option<String> {
+    if let Some(tok) = query.get("token").filter(|s| !s.is_empty()) {
+        return Some(tok.clone());
+    }
+    headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
 }
 
-async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>) {
+async fn ws_upgrade(
+    ws: WebSocketUpgrade,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    State(state): State<Arc<DaemonState>>,
+) -> impl IntoResponse {
+    let ctx = if state.require_auth {
+        let Some(token) = extract_token(&query, &headers) else {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "missing_token" })),
+            )
+                .into_response();
+        };
+        let Some(record) = state.auth.verify(&token, now_ms()) else {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "invalid_or_expired_token" })),
+            )
+                .into_response();
+        };
+        ConnectionContext::from_permissions("token", record.permissions)
+    } else {
+        ConnectionContext::full_access()
+    };
+
+    ws.on_upgrade(move |socket| handle_socket(socket, state, ctx))
+        .into_response()
+}
+
+async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>, ctx: ConnectionContext) {
     let (tx, mut rx) = channel(LaneCapacities::default());
 
     loop {
@@ -65,7 +102,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>) {
             maybe_in = socket.recv() => {
                 match maybe_in {
                     Some(Ok(Message::Text(text))) => {
-                        let outcome = dispatch_text_with_binary(&state, &text);
+                        let outcome = dispatch_text_with_context(&state, &text, &ctx);
                         if tx.try_send(Lane::P0, OutboundFrame::Text(outcome.response)).is_err() {
                             warn!("closing slow /api/v2 WebSocket client due to P0 backpressure");
                             break;
