@@ -1,1 +1,1 @@
-export * from "./index.tsx";
+export * from "./components.tsx";
