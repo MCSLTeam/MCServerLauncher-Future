@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import {
   Blocks,
   Download,
@@ -85,8 +85,8 @@ export function AppShell() {
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
   const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
   const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
-  const [pillPulseKey, setPillPulseKey] = useState(0);
   const [slotRects, setSlotRects] = useState<Array<{ left: number; width: number }>>([]);
+  const pulseControls = useAnimationControls();
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
   const pointerStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -255,7 +255,11 @@ export function AppShell() {
     if (info.slot === 3) {
       if (!wasDrag) {
         setMobileOpen((v) => !v);
-        setPillPulseKey((k) => k + 1);
+        void pulseControls.start({
+          scaleX: [1, 1.12, 1],
+          scaleY: [1, 1.24, 1],
+          transition: { duration: 0.38, times: [0, 0.32, 1], ease: "easeInOut" },
+        });
       } else {
         setMobileOpen(true);
       }
@@ -263,7 +267,11 @@ export function AppShell() {
     }
 
     if (!wasDrag && info.slot !== activeSlotIndex) {
-      setPillPulseKey((k) => k + 1);
+      void pulseControls.start({
+        scaleX: [1, 1.12, 1],
+        scaleY: [1, 1.24, 1],
+        transition: { duration: 0.38, times: [0, 0.32, 1], ease: "easeInOut" },
+      });
     }
     setMobileOpen(false);
     const target = MOBILE_PRIMARY_ITEMS[info.slot];
@@ -554,8 +562,8 @@ export function AppShell() {
                           : {
                               x: getSlotRestStyle(activeSlotIndex).x,
                               width: getSlotRestStyle(activeSlotIndex).width,
-                              scaleX: pillPulseKey > 0 ? [1, 1.12, 1] : 1,
-                              scaleY: pillPulseKey > 0 ? [1, 1.24, 1] : 1,
+                              scaleX: 1,
+                              scaleY: 1,
                             }
                       }
                       transition={
@@ -569,25 +577,22 @@ export function AppShell() {
                           : {
                               x: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
                               width: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
-                              scaleX: {
-                                duration: 0.38,
-                                times: [0, 0.32, 1],
-                                ease: "easeInOut",
-                              },
-                              scaleY: {
-                                duration: 0.38,
-                                times: [0, 0.32, 1],
-                                ease: "easeInOut",
-                              },
+                              scaleX: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
+                              scaleY: { duration: 0.2, ease: [0.22, 1, 0.36, 1] },
                             }
                       }
-                      style={{
-                        backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
-                      }}
-                      className={`pointer-events-none absolute inset-y-0 left-0 z-[5] rounded-full backdrop-blur-md backdrop-saturate-150 ${
-                        isDraggingPill ? "shadow-[0_6px_24px_rgba(34,232,181,0.42)]" : ""
-                      }`}
-                    />
+                      className="pointer-events-none absolute inset-y-0 left-0 z-[5]"
+                    >
+                      <motion.span
+                        animate={pulseControls}
+                        style={{
+                          backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
+                        }}
+                        className={`block h-full w-full rounded-full backdrop-blur-md backdrop-saturate-150 ${
+                          isDraggingPill ? "shadow-[0_6px_24px_rgba(34,232,181,0.42)]" : ""
+                        }`}
+                      />
+                    </motion.span>
                   )}
                   {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon }, idx) => {
                     const highlighted =
