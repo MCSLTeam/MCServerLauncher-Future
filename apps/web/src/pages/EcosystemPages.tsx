@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 
 import { Badge, Button, Card, EmptyState, Input } from "@mcslteam/mcsl-ui-kit";
@@ -39,19 +39,16 @@ export function DownloadsPage() {
         </Button>
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={provider}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <Card>
-            <EmptyState message={t("downloads.empty")} />
-          </Card>
-        </motion.div>
-      </AnimatePresence>
+      <motion.div
+        key={provider}
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, ease: [0.1, 0.9, 0.2, 1] }}
+      >
+        <Card>
+          <EmptyState message={t("downloads.empty")} />
+        </Card>
+      </motion.div>
     </section>
   );
 }
@@ -125,15 +122,13 @@ export function ExtensionsPage() {
         </Button>
       </div>
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={tab}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-        >
-          {tab === "installed" && (
+      <motion.div
+        key={tab}
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.36, ease: [0.1, 0.9, 0.2, 1] }}
+      >
+        {tab === "installed" && (
             <Card className="p-5">
               <h2 className="text-sm font-semibold">{t("extensions.hooks_title")}</h2>
               {hooks.length === 0 ? (
@@ -196,8 +191,7 @@ export function ExtensionsPage() {
               <EmptyState message={t("extensions.marketplace_empty")} />
             </Card>
           )}
-        </motion.div>
-      </AnimatePresence>
+      </motion.div>
     </section>
   );
 }

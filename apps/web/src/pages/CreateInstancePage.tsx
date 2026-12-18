@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 
 import { Button, Card, Input, ListBox, Select } from "@mcslteam/mcsl-ui-kit";
 
@@ -85,14 +85,12 @@ export function CreateInstancePage() {
       </div>
 
       <Card className="max-w-2xl space-y-5 p-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, x: 14 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -14 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-          >
+        <motion.div
+          key={step}
+          initial={{ opacity: 0, x: 18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.36, ease: [0.1, 0.9, 0.2, 1] }}
+        >
             {step === 1 && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">{t("create.name_label")}</label>
@@ -208,8 +206,6 @@ export function CreateInstancePage() {
               </div>
             )}
           </motion.div>
-        </AnimatePresence>
-
         <div className="flex justify-between pt-2">
           <Button onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3) : s))} disabled={step === 1}>
             {t("action.back")}

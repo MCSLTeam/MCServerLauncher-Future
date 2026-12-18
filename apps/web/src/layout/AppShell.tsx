@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   Blocks,
   Download,
@@ -187,17 +187,14 @@ export function AppShell() {
             <h1 className="truncate text-2xl font-bold tracking-tight">{t(staticTitleKey)}</h1>
           )}
 
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.08 } }}
-              transition={{ duration: 0.26, ease: WINUI_EASE }}
-            >
-              <Outlet />
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.42, ease: WINUI_EASE }}
+          >
+            <Outlet />
+          </motion.div>
         </div>
       </main>
     </div>
