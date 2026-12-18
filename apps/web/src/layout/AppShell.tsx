@@ -1,11 +1,13 @@
+import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Blocks,
   Download,
   HelpCircle,
   Home,
   Languages,
+  Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -14,10 +16,10 @@ import {
   Settings,
   Sun,
   Workflow,
+  X,
 } from "lucide-react";
 
 import { LOCALE_LABELS, type TranslationKey } from "@mcslteam/mcsl-locales";
-import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
 import { Button } from "@mcslteam/mcsl-ui-kit";
 
 import { useUiStore } from "../stores/uiStore.ts";
@@ -55,40 +57,138 @@ export function AppShell() {
   const location = useLocation();
   const { locale, dark, sidebarCollapsed, toggleLocale, toggleDark, toggleSidebar, t } =
     useUiStore();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   function isPathActive(to: string, end?: boolean) {
     if (end) return location.pathname === to;
     return location.pathname === to || location.pathname.startsWith(`${to}/`);
   }
 
+  function handleNavigate(to: string) {
+    navigate(to);
+    setMobileOpen(false);
+  }
+
   const staticTitleKey = ROUTE_TITLES[location.pathname];
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+    <div className="flex h-screen flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)] md:flex-row">
+      {/* Mobile top bar */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 md:hidden">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            onClick={() => setMobileOpen(true)}
+            title={t("nav.expand")}
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
+          <span className="text-sm font-bold tracking-tight">MCSL</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={toggleLocale}>
+            <Languages className="h-3.5 w-3.5 shrink-0" />
+            <span>{LOCALE_LABELS[locale]}</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            onClick={toggleDark}
+            title={t("settings.theme")}
+          >
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+        </div>
+      </header>
+
+      {/* Mobile slide-over drawer */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <>
+            <motion.div
+              key="mobile-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileOpen(false)}
+              className="fixed inset-0 z-40 bg-black/40 md:hidden"
+            />
+            <motion.aside
+              key="mobile-drawer"
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ duration: 0.26, ease: WINUI_EASE }}
+              className="fixed inset-y-0 left-0 z-50 flex w-[240px] flex-col border-r border-[var(--border)] bg-[var(--surface)] md:hidden"
+            >
+              <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
+                <div className="flex items-center gap-2.5">
+                  <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
+                  <span className="text-base font-bold tracking-tight">MCSL</span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  onClick={() => setMobileOpen(false)}
+                  title={t("nav.collapse")}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-2">
+                {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => (
+                  <Button
+                    key={to}
+                    variant={isPathActive(to, end) ? "primary" : "ghost"}
+                    onClick={() => handleNavigate(to)}
+                    className="w-full justify-start"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t(labelKey)}</span>
+                  </Button>
+                ))}
+              </nav>
+              <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
+                {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => (
+                  <Button
+                    key={to}
+                    variant={isPathActive(to) ? "primary" : "ghost"}
+                    onClick={() => handleNavigate(to)}
+                    className="w-full justify-start"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t(labelKey)}</span>
+                  </Button>
+                ))}
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Desktop collapsible sidebar */}
       <motion.aside
         initial={false}
         animate={{ width: sidebarCollapsed ? 56 : 240 }}
         transition={{ duration: 0.2, ease: WINUI_EASE }}
-        className="flex shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)]"
+        className="hidden shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex"
       >
-        {/* Top WinUI-style toggle + brand header */}
         <div
           className={`flex shrink-0 items-center border-b border-[var(--border)] ${
-            sidebarCollapsed ? "flex-col gap-2 py-2.5 px-1.5" : "h-16 justify-between gap-2 px-3"
+            sidebarCollapsed ? "flex-col gap-2 px-1.5 py-2.5" : "h-14 justify-between gap-2 px-3"
           }`}
         >
           {!sidebarCollapsed ? (
             <>
               <div className="flex min-w-0 items-center gap-2.5">
-                <img src="/logo.svg" alt="MCSL Future" className="h-8 w-8 shrink-0" />
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold leading-tight">
-                    {t("app.name")} <span className="text-[var(--brand-text)]">{t("app.brand")}</span>
-                  </div>
-                  <div className="truncate text-[11px] text-[var(--muted)]">
-                    MFP v{PROTOCOL_VERSION}
-                  </div>
-                </div>
+                <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
+                <span className="truncate text-base font-bold tracking-tight">MCSL</span>
               </div>
               <Button
                 variant="ghost"
@@ -111,7 +211,7 @@ export function AppShell() {
               >
                 <PanelLeftOpen className="h-4 w-4" />
               </Button>
-              <img src="/logo.svg" alt="MCSL Future" className="h-7 w-7 shrink-0" />
+              <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
             </>
           )}
         </div>
@@ -125,7 +225,7 @@ export function AppShell() {
                 variant={active ? "primary" : "ghost"}
                 isIconOnly={sidebarCollapsed}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
-                onClick={() => navigate(to)}
+                onClick={() => handleNavigate(to)}
                 className={sidebarCollapsed ? "mx-auto" : "w-full justify-start"}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -148,7 +248,7 @@ export function AppShell() {
                 variant={active ? "primary" : "ghost"}
                 isIconOnly={sidebarCollapsed}
                 title={sidebarCollapsed ? t(labelKey) : undefined}
-                onClick={() => navigate(to)}
+                onClick={() => handleNavigate(to)}
                 className={sidebarCollapsed ? "mx-auto" : "w-full justify-start"}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -181,7 +281,7 @@ export function AppShell() {
         </div>
       </motion.aside>
 
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8">
+      <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
         <div className="mx-auto max-w-6xl space-y-5">
           {staticTitleKey && (
             <h1 className="truncate text-2xl font-bold tracking-tight">{t(staticTitleKey)}</h1>
