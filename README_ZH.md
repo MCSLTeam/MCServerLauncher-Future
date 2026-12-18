@@ -26,7 +26,7 @@ MCServerLauncher Future 是新一代服务器管理软件，作为 [MCServerLaun
 - **`mcsl`（`crates/mcsl`）**：单产物可执行入口，默认双启 `mcsl-client` 与 `mcsl-daemon`，也支持 `--daemon-only` / `--client-only` 独立运行。
 - **`mcsl-daemon`（`crates/daemon`）**：单节点权威运行时，提供 `/api/v2` WebSocket（MFP v2 JSON-RPC 2.0 + 32-byte 二进制帧）、PTY 托管、多车道优先级调度与进程外插件运行。
 - **`mcsl-client`（`crates/client`）**：多节点控制面，负责用户认证/RBAC、节点凭据库、`/proxy/{daemon_id}/api/v2` 零解析透明中继（含 TOFU 指纹钉扎）与静态 WebUI 托管。
-- **WebUI（`web/`）**：基于 React 19、Vite、HeroUI、Tailwind CSS v4、xterm.js 与 Monaco Editor 构建的纯客户端 SPA（支持 WCO 无边框 PWA）。
+- **WebUI（`apps/web/`）**：基于 React 19、Vite、HeroUI、Tailwind CSS v4、xterm.js 与 Monaco Editor 构建的纯客户端 SPA（支持 WCO 无边框 PWA）。
 - **协议仓库（`mcsl-future-protocol`）**：独立维护 MFP v2 协议文档，与 `crates/protocol` 保持同步。
 
 ## 开发环境要求

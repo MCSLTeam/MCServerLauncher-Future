@@ -16,7 +16,7 @@ MCServerLauncher Future (`mcsl-future`) is a cross-platform server management su
 - **Protocol (`crates/protocol`)**: MFP v2 over `/api/v2` WebSocket (JSON-RPC 2.0 + 32-byte binary frames), 106 built-in RPCs across 21 domains, 8 typed events, `mcsl.event.replay` + `cursor` gapless sync, and OpenRPC `rpc.discover`.
 - **Core & Daemon (`crates/core`, `crates/daemon`)**: `Instance` / `Process` / `Runtime` / `Operation` / `LeaseLock` domain models, SeaORM (SQLite default / PostgreSQL optional), Scoped File I/O, multi-lane outbound priority scheduler (`P0` Control / `P1` Realtime / `P2` Bulk), process verification with `Log-only` restart degradation, and out-of-process plugin hosting.
 - **Client & Relay (`crates/client`)**: User auth/RBAC, node registry, encrypted credential vault, `/proxy/{daemon_id}/api/v2` zero-parse transparent WebSocket relay with TOFU certificate pinning, `rust-embed` WebUI hosting, and optional desktop tray.
-- **WebUI & Ecosystem (`web/`, `packages/*`, `tools/designer/`, `apps/market/`, `services/registry/`)**: Pure client-side SPA (React 19, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, Monaco Editor, WCO borderless PWA) plus migrated extension tooling.
+- **WebUI & Ecosystem (`apps/web/`, `apps/designer/`, `apps/market/`, `apps/registry/`, `packages/*`)**: Pure client-side SPA (React 19, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, Monaco Editor, WCO borderless PWA) plus migrated extension tooling.
 
 ## Out Of Scope
 

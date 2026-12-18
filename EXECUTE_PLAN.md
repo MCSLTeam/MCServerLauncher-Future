@@ -5,7 +5,7 @@
 - **Branch**: `feat/full-rewrite`
 - **Phase 1 (Workspace Skeleton & Legacy Cleanup)**: **Completed**
   - Legacy `.NET / WPF` directories, solution files, and obsolete workflows removed while preserving full Git history.
-  - Cargo Workspace (`crates/protocol`, `crates/core`, `crates/daemon`, `crates/client`, `crates/mcsl`, `crates/plugin-sdk`) and pnpm Workspace (`web/`, `packages/protocol-ts`, `packages/locales`, `packages/ui-kit`, `tools/designer`, `apps/market`, `services/registry`) initialized and verified.
+  - Cargo Workspace (`crates/protocol`, `crates/core`, `crates/daemon`, `crates/client`, `crates/mcsl`, `crates/plugin-sdk`) and pnpm Workspace (`apps/web`, `apps/designer`, `apps/market`, `apps/registry`, `packages/protocol-ts`, `packages/locales`, `packages/ui-kit`) initialized and verified.
   - Path-isolated CI workflows (`.github/workflows/rust.yml`, `.github/workflows/web.yml`) configured.
   - `mcsl-future-protocol` aligned with SDS v2.4; non-main/non-protocol legacy repos archived on GitHub.
 
@@ -18,13 +18,13 @@
 - [ ] `crates/client` & `crates/mcsl`: IAM/RBAC, node registry, `/proxy/{daemon_id}/api/v2` transparent WebSocket relay with TOFU pinning, and dual-start binary (`--daemon-only` / `--client-only`).
 
 ### Phase 3: Pure WebUI Migration & Single-Binary Embedding
-- [ ] Migrate pure Web frontend business logic from `MCServerLauncher-Future-Web` (stripping Tauri and Actix) into `web/` using React 19, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, and Monaco Editor.
+- [ ] Migrate pure Web frontend business logic from `MCServerLauncher-Future-Web` (stripping Tauri and Actix) into `apps/web/` using React 19, Vite, HeroUI, Tailwind CSS v4, Zustand, TanStack Query, xterm.js, and Monaco Editor.
 - [ ] Align `packages/protocol-ts`, `packages/locales`, and `packages/ui-kit` with MFP v2 (`mcsl.runtime.*`, `mcsl.event.replay`, WCO borderless PWA).
-- [ ] Embed `web/dist` into `crates/client` via `rust-embed` and verify zero-dependency single-binary release builds.
+- [ ] Embed `apps/web/dist` into `crates/client` via `rust-embed` and verify zero-dependency single-binary release builds.
 
 ### Phase 4: Plugin Ecosystem Convergence
 - [ ] Implement v2.4 three-form extension model (declarative templates, frontend UI extensions, out-of-process backend plugins via `crates/plugin-sdk`), control-plane hooks, webhooks, and TTL lease locks.
-- [ ] Migrate and adapt `tools/designer`, `apps/market`, and `services/registry` into the monorepo.
+- [ ] Migrate and adapt `apps/designer`, `apps/market`, and `apps/registry` into the monorepo.
 
 ## Verification Commands
 

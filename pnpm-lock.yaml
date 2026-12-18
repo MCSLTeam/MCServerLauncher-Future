@@ -166,16 +166,16 @@ importers:
 
   .: {}
 
+  apps/designer: {}
+
   apps/market: {}
+
+  apps/registry: {}
+
+  apps/web: {}
 
   packages/locales: {}
 
   packages/protocol-ts: {}
 
   packages/ui-kit: {}
-
-  services/registry: {}
-
-  tools/designer: {}
-
-  web: {}

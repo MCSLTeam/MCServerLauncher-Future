@@ -28,11 +28,11 @@ Declare touched areas before editing: `docs`, `agent-docs`, `protocol`, `core`, 
 - All user-supplied file paths must pass Scoped FS containment checks in `crates/core` / `crates/daemon`; frontend checks are never authoritative.
 - Out-of-process plugins run behind Capability Broker + OS sandbox boundaries; never treat a bare OS process as a complete sandbox.
 
-## Frontend Rules (`web/` & `packages/*`)
+## Frontend Rules (`apps/*` & `packages/*`)
 
 - Use **React 19 + TypeScript + Vite + HeroUI + Tailwind CSS v4** (no `shadcn/ui`, no `Next.js` SSR, no `Turborepo`).
 - Use `TanStack Query` + `Zustand` matching the 5-layer state model, `@xterm/xterm` for PTY console, `Monaco Editor` for controlled config editing, and `@repo/locales` for i18n.
-- Static build output (`web/dist`) must remain self-contained for `rust-embed` inclusion in `crates/client`.
+- Static build output (`apps/web/dist`) must remain self-contained for `rust-embed` inclusion in `crates/client`.
 
 ## Verification Gates
 
@@ -40,7 +40,7 @@ Declare touched areas before editing: `docs`, `agent-docs`, `protocol`, `core`, 
   - `cargo fmt --all --check`
   - `cargo clippy --workspace --all-targets -- -D warnings`
   - `cargo test --workspace`
-- Frontend/JS changes (`web/**`, `packages/**`, `tools/designer/**`, `apps/market/**`, `services/registry/**`):
+- Frontend/JS changes (`apps/**`, `packages/**`):
   - `pnpm typecheck`
   - `pnpm lint`
   - `pnpm test`

@@ -47,7 +47,7 @@ git status --short --branch
 MCServerLauncher-Future/
 ├── Cargo.toml                 # Cargo Workspace (Rust 2024 Edition)
 ├── package.json               # pnpm Workspace root scripts
-├── pnpm-workspace.yaml        # web/, packages/*, tools/designer, apps/market, services/registry
+├── pnpm-workspace.yaml        # apps/*, packages/*
 ├── .github/workflows/         # Path-isolated Rust & Web CI workflows
 ├── docs/                      # SDS v2.4, Engineering Spec, and notices
 ├── schemas/                   # Extension & protocol JSON Schemas
@@ -58,14 +58,15 @@ MCServerLauncher-Future/
 │   ├── client/                # mcsl-client (IAM/RBAC, /proxy/{daemon_id}/api/v2 + TOFU, rust-embed WebUI)
 │   ├── mcsl/                  # Unified single-binary entrypoint (--daemon-only / --client-only)
 │   └── plugin-sdk/            # Thin Rust SDK for out-of-process plugins
-├── web/                       # React 19 + HeroUI + Vite pure Web SPA & WCO PWA
-├── packages/
-│   ├── protocol-ts/           # TypeScript MFP v2 types & frame codec
-│   ├── locales/               # Shared i18n (@repo/locales)
-│   └── ui-kit/                # Shared HeroUI theme tokens & components
-├── tools/designer/            # Visual extension & template designer
-├── apps/market/               # Extension marketplace portal
-└── services/registry/         # Extension index & distribution service
+├── apps/
+│   ├── web/                   # React 19 + HeroUI + Vite pure Web SPA & WCO PWA
+│   ├── designer/              # Visual extension & template designer
+│   ├── market/                # Extension marketplace portal
+│   └── registry/              # Extension index & distribution service
+└── packages/
+    ├── protocol-ts/           # TypeScript MFP v2 types & frame codec
+    ├── locales/               # Shared i18n (@repo/locales)
+    └── ui-kit/                # Shared HeroUI theme tokens & components
 ```
 
 ## Commit & Review Discipline

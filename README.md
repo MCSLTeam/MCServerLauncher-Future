@@ -26,7 +26,7 @@ MCServerLauncher Future is the next generation of server management software for
 - **`mcsl` (`crates/mcsl`)**: Unified single-binary distribution launching both `mcsl-client` and `mcsl-daemon` by default, or standalone via `--daemon-only` / `--client-only`.
 - **`mcsl-daemon` (`crates/daemon`)**: Authoritative single-node runtime providing `/api/v2` WebSocket (MFP v2 JSON-RPC 2.0 + 32-byte binary frames), PTY supervision, multi-lane scheduling, and out-of-process plugins.
 - **`mcsl-client` (`crates/client`)**: Multi-node control plane with IAM/RBAC, encrypted credential vault, `/proxy/{daemon_id}/api/v2` transparent WebSocket relay with TOFU pinning, and embedded static WebUI.
-- **WebUI (`web/`)**: Pure client-side SPA built with React 19, Vite, HeroUI, Tailwind CSS v4, xterm.js, and Monaco Editor (WCO borderless PWA supported).
+- **WebUI (`apps/web/`)**: Pure client-side SPA built with React 19, Vite, HeroUI, Tailwind CSS v4, xterm.js, and Monaco Editor (WCO borderless PWA supported).
 - **Protocol (`mcsl-future-protocol`)**: Standalone MFP v2 specification repository kept in sync with `crates/protocol`.
 
 ## Development Requirements
