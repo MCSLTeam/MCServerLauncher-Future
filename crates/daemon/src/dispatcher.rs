@@ -2230,12 +2230,10 @@ mod tests {
     #[test]
     fn handles_providers_registry_and_frontend_extensions() {
         let state = DaemonState::new();
-        let providers: Value = serde_json::from_str(
-            &dispatch_text(
-                &state,
-                r#"{"jsonrpc":"2.0","id":"p1","method":"mcsl.provider.list","params":{}}"#,
-            ),
-        )
+        let providers: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"p1","method":"mcsl.provider.list","params":{}}"#,
+        ))
         .unwrap();
         assert_eq!(
             providers["result"]["providers"].as_array().unwrap().len(),
@@ -2260,12 +2258,10 @@ mod tests {
         .unwrap();
         assert_eq!(upserted["result"]["entry"]["manifest"]["id"], "mcsl.demo");
 
-        let list: Value = serde_json::from_str(
-            &dispatch_text(
-                &state,
-                r#"{"jsonrpc":"2.0","id":"r2","method":"mcsl.registry.list","params":{}}"#,
-            ),
-        )
+        let list: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"r2","method":"mcsl.registry.list","params":{}}"#,
+        ))
         .unwrap();
         assert_eq!(list["result"]["entries"].as_array().unwrap().len(), 1);
 
