@@ -476,11 +476,11 @@ export function AppShell() {
                       {isHighlighted && (
                         <motion.span
                           layoutId="mobile-more-highlight"
-                          transition={{ type: "spring", stiffness: 440, damping: 32 }}
+                          transition={{ duration: 0.22, ease: WINUI_EASE }}
                           style={{
                             backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
                           }}
-                          className="pointer-events-none absolute inset-0 rounded-xl backdrop-blur-md"
+                          className="pointer-events-none absolute inset-0 rounded-xl backdrop-blur-md backdrop-saturate-150"
                         />
                       )}
                       <Button
@@ -507,13 +507,12 @@ export function AppShell() {
             <motion.nav
               layout
               initial={false}
-              animate={{ scale: isDraggingPill ? 1.03 : 1 }}
-              whileTap={{ scale: 1.02 }}
-              transition={{ type: "spring", stiffness: 420, damping: 28 }}
+              animate={{ scale: isDraggingPill ? 1.02 : 1 }}
+              transition={{ duration: 0.24, ease: WINUI_EASE }}
               style={{
                 backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
               }}
-              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] p-1.5 shadow-xl backdrop-blur-md backdrop-saturate-150 ${
+              className={`pointer-events-auto flex items-center gap-1 overflow-visible rounded-full border border-[var(--border)] p-1.5 shadow-xl backdrop-blur-md backdrop-saturate-150 ${
                 mobileNavExpanded ? "w-full justify-between" : "w-auto"
               }`}
             >
@@ -524,7 +523,7 @@ export function AppShell() {
                   onPointerMove={handlePillPointerMove}
                   onPointerUp={handlePillPointerUp}
                   onPointerCancel={handlePillPointerCancel}
-                  className="relative flex flex-1 touch-none select-none items-center gap-1"
+                  className="relative flex flex-1 touch-none select-none items-center gap-1 overflow-visible"
                 >
                   {(activeSlotIndex >= 0 || isDraggingPill) &&
                     (slotRects[Math.max(0, activeSlotIndex)]?.width ?? 0) > 0 && (
@@ -539,24 +538,24 @@ export function AppShell() {
                           isDraggingPill && dragSlotIndex !== null
                             ? getSlotRestStyle(dragSlotIndex).width
                             : getSlotRestStyle(activeSlotIndex).width,
-                        scaleX: isDraggingPill ? 1.1 : 1,
-                        scaleY: isDraggingPill ? 1.24 : 1,
+                        scaleX: isDraggingPill ? 1.14 : 1,
+                        scaleY: isDraggingPill ? 1.32 : 1,
                       }}
                       transition={
                         isDraggingPill
                           ? {
                               x: { duration: 0 },
-                              width: { type: "spring", stiffness: 420, damping: 30 },
-                              scaleX: { type: "spring", stiffness: 450, damping: 26 },
-                              scaleY: { type: "spring", stiffness: 450, damping: 26 },
+                              width: { duration: 0.2, ease: WINUI_EASE },
+                              scaleX: { duration: 0.2, ease: WINUI_EASE },
+                              scaleY: { duration: 0.2, ease: WINUI_EASE },
                             }
-                          : { type: "spring", stiffness: 420, damping: 32 }
+                          : { duration: 0.28, ease: WINUI_EASE }
                       }
                       style={{
                         backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
                       }}
-                      className={`pointer-events-none absolute inset-y-0 left-0 rounded-full backdrop-blur-md ${
-                        isDraggingPill ? "shadow-[0_6px_22px_rgba(34,232,181,0.4)]" : ""
+                      className={`pointer-events-none absolute inset-y-0 left-0 z-[5] rounded-full backdrop-blur-md backdrop-saturate-150 ${
+                        isDraggingPill ? "shadow-[0_6px_24px_rgba(34,232,181,0.42)]" : ""
                       }`}
                     />
                   )}
