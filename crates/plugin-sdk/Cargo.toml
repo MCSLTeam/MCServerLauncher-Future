@@ -3,6 +3,7 @@ name = "mcsl-plugin-sdk"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license = "Apache-2.0"
 
 [dependencies]
 mcsl-protocol.workspace = true
