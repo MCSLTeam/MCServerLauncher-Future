@@ -120,6 +120,7 @@ export function AppShell() {
 
   useEffect(() => {
     setMobileNavExpanded(true);
+    setPressedSlotIndex(null);
     lastScrollTopRef.current = 0;
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
@@ -248,18 +249,19 @@ export function AppShell() {
 
     setIsDraggingPill(false);
     setIsPressingPill(false);
-    setPressedSlotIndex(null);
     setDragCenterX(null);
     setDragSlotIndex(null);
     setDragMoreIndex(null);
 
     if (releasedMore !== null) {
+      setPressedSlotIndex(3);
       const moreTarget = MOBILE_MORE_ITEMS[releasedMore];
       if (moreTarget) handleNavigate(moreTarget.to);
       return;
     }
 
     if (info.slot === 3) {
+      setPressedSlotIndex(null);
       if (!wasDrag) {
         setMobileOpen((v) => !v);
         void pulseControls.start({
@@ -273,6 +275,7 @@ export function AppShell() {
       return;
     }
 
+    setPressedSlotIndex(info.slot);
     if (!wasDrag && info.slot !== activeSlotIndex) {
       void pulseControls.start({
         scaleX: [1, 1.12, 1],
