@@ -2,6 +2,7 @@
 //! multi-lane priority outbound scheduler, process verification, and plugin runtime.
 
 pub mod dispatcher;
+pub mod events;
 pub mod scheduler;
 pub mod server;
 
