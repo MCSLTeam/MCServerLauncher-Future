@@ -403,17 +403,18 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="flex flex-1 flex-col gap-1 p-2">
+        <nav className={`flex flex-1 flex-col gap-1 py-2 ${sidebarCollapsed ? "px-2.5" : "px-2"}`}>
           {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
             const active = isPathActive(to, end);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
+                size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-10 justify-start px-3 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed ? "w-10 min-w-10" : "w-full"
+                className={`relative h-9 justify-start transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-9 min-w-9 px-2.5" : "w-full px-3"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -433,17 +434,22 @@ export function AppShell() {
           })}
         </nav>
 
-        <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
+        <div
+          className={`flex flex-col gap-1 border-t border-[var(--border)] py-2 ${
+            sidebarCollapsed ? "px-2.5" : "px-2"
+          }`}
+        >
           {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => {
             const active = isPathActive(to);
             return (
               <Button
                 key={to}
                 variant={active ? "primary" : "ghost"}
+                size="sm"
                 title={sidebarCollapsed ? t(labelKey) : undefined}
                 onClick={() => handleNavigate(to)}
-                className={`relative h-10 justify-start px-3 transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
-                  sidebarCollapsed ? "w-10 min-w-10" : "w-full"
+                className={`relative h-9 justify-start transition-[width] duration-250 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                  sidebarCollapsed ? "w-9 min-w-9 px-2.5" : "w-full px-3"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
