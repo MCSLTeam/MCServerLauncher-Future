@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use clap::Parser;
@@ -30,6 +31,10 @@ struct Cli {
     /// Bind address for mcsl-client (WebUI & /proxy/{daemon_id}/api/v2)
     #[arg(long, default_value = "127.0.0.1:11451")]
     client_addr: SocketAddr,
+
+    /// Optional root directory for ScopedFs file management RPCs
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
 }
 
 async fn shutdown_signal() {
@@ -45,7 +50,13 @@ async fn main() -> anyhow::Result<()> {
     let run_daemon = !cli.client_only;
     let run_client = !cli.daemon_only;
 
-    let daemon_state = Arc::new(DaemonState::new());
+    let daemon_state = match cli.data_dir {
+        Some(dir) => {
+            std::fs::create_dir_all(&dir)?;
+            Arc::new(DaemonState::new().with_data_root(dir)?)
+        }
+        None => Arc::new(DaemonState::new()),
+    };
     let client_state = Arc::new(ClientState::new());
 
     if run_daemon && run_client {
