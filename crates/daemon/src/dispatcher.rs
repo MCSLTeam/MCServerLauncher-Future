@@ -38,6 +38,22 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<usize> {
+    fs::create_dir_all(dst)?;
+    let mut copied = 0usize;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copied += copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
 /// Connection-scoped permission snapshot captured at WebSocket upgrade time.
 #[derive(Debug, Clone)]
 pub struct ConnectionContext {
@@ -1138,6 +1154,83 @@ fn dispatch_request_inner(
             };
             match fs::create_dir_all(&target) {
                 Ok(()) => ok_json(id, json!({ "created": true, "path": rel })),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.directory.copy" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let (src_rel, dst_rel) = match (
+                get_string(params, "source"),
+                get_string(params, "destination"),
+            ) {
+                (Ok(s), Ok(d)) => (s, d),
+                _ => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "source and destination strings are required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let src = match scoped.resolve(&src_rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            let dst = match scoped.resolve(&dst_rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match copy_dir_recursive(&src, &dst) {
+                Ok(files) => ok_json(
+                    id,
+                    json!({ "copied": true, "source": src_rel, "destination": dst_rel, "files": files }),
+                ),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.directory.move" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let (src_rel, dst_rel) = match (
+                get_string(params, "source"),
+                get_string(params, "destination"),
+            ) {
+                (Ok(s), Ok(d)) => (s, d),
+                _ => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "source and destination strings are required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let src = match scoped.resolve(&src_rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            let dst = match scoped.resolve(&dst_rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            if let Some(parent) = dst.parent()
+                && let Err(err) = fs::create_dir_all(parent)
+            {
+                return map_fs_error(id, ScopedFsError::Io(err));
+            }
+            match fs::rename(&src, &dst) {
+                Ok(()) => ok_json(
+                    id,
+                    json!({ "moved": true, "source": src_rel, "destination": dst_rel }),
+                ),
                 Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
             }
         }
