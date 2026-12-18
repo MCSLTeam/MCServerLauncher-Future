@@ -81,23 +81,89 @@ export function AppShell() {
     useUiStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
+  const [isDraggingPill, setIsDraggingPill] = useState(false);
+  const [dragTabIndex, setDragTabIndex] = useState<number | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const lastScrollTopRef = useRef(0);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pillGroupRef = useRef<HTMLDivElement>(null);
 
   const isDetailPage = location.pathname.startsWith("/instances/");
 
   useEffect(() => {
     setMobileNavExpanded(true);
+    lastScrollTopRef.current = 0;
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
     }
   }, [location.pathname]);
 
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  function scheduleNavExpanded(expanded: boolean) {
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      setMobileNavExpanded(expanded);
+      if (!expanded) setMobileOpen(false);
+    }, 110);
+  }
+
   function handleMainScroll() {
     const el = mainRef.current;
     if (!el) return;
-    const atTop = el.scrollTop <= 16;
-    setMobileNavExpanded(atTop);
-    if (!atTop) setMobileOpen(false);
+    const current = el.scrollTop;
+    const delta = current - lastScrollTopRef.current;
+    lastScrollTopRef.current = current;
+
+    if (current <= 24) {
+      scheduleNavExpanded(true);
+    } else if (delta > 6) {
+      scheduleNavExpanded(false);
+    } else if (delta < -6) {
+      scheduleNavExpanded(true);
+    }
+  }
+
+  function getTabIndexFromClientX(clientX: number) {
+    const rect = pillGroupRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return 0;
+    const ratio = (clientX - rect.left) / rect.width;
+    const idx = Math.floor(ratio * MOBILE_PRIMARY_ITEMS.length);
+    return Math.max(0, Math.min(MOBILE_PRIMARY_ITEMS.length - 1, idx));
+  }
+
+  function handlePillPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (!mobileNavExpanded) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDraggingPill(true);
+    setDragTabIndex(getTabIndexFromClientX(e.clientX));
+  }
+
+  function handlePillPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!isDraggingPill) return;
+    setDragTabIndex(getTabIndexFromClientX(e.clientX));
+  }
+
+  function handlePillPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    if (!isDraggingPill) return;
+    const idx = getTabIndexFromClientX(e.clientX);
+    setIsDraggingPill(false);
+    setDragTabIndex(null);
+    const target = MOBILE_PRIMARY_ITEMS[idx];
+    if (target) handleNavigate(target.to);
+  }
+
+  function handlePillPointerCancel() {
+    setIsDraggingPill(false);
+    setDragTabIndex(null);
   }
 
   function isPathActive(to: string, end?: boolean) {
@@ -287,7 +353,7 @@ export function AppShell() {
         </div>
       </main>
 
-      {/* Mobile MD Expressive-style floating pill navigation (collapses left on scroll) */}
+      {/* Mobile MD Expressive / Liquid Glass floating pill navigation */}
       {!isDetailPage && (
         <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 flex flex-col items-end gap-2 md:hidden">
           <AnimatePresence>
@@ -298,8 +364,11 @@ export function AppShell() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 10, scale: 0.95 }}
                 transition={{ duration: 0.24, ease: WINUI_EASE }}
-                style={{ transformOrigin: "bottom right" }}
-                className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/70 p-2 shadow-xl backdrop-blur-md"
+                style={{
+                  transformOrigin: "bottom right",
+                  backgroundColor: "color-mix(in srgb, var(--surface) 48%, transparent)",
+                }}
+                className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] p-2 shadow-xl backdrop-blur-md backdrop-saturate-150"
               >
                 {MOBILE_MORE_ITEMS.map(({ to, labelKey, icon: Icon }) => (
                   <Button
@@ -321,54 +390,78 @@ export function AppShell() {
             <motion.nav
               layout
               initial={false}
-              transition={{ duration: 0.34, ease: WINUI_EASE }}
-              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)]/70 p-1.5 shadow-xl backdrop-blur-md ${
+              animate={{ scale: isDraggingPill ? 1.04 : 1 }}
+              whileTap={{ scale: 1.03 }}
+              transition={{ type: "spring", stiffness: 420, damping: 28 }}
+              style={{
+                backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
+              }}
+              className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] p-1.5 shadow-xl backdrop-blur-md backdrop-saturate-150 ${
                 mobileNavExpanded ? "w-full justify-between" : "w-auto"
               }`}
             >
               {mobileNavExpanded ? (
                 <>
-                  {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
-                    const active = isPathActive(to, end);
-                    return (
-                      <div key={to} className="relative flex flex-1">
-                        {active && (
-                          <motion.span
-                            layoutId="mobile-nav-active-pill"
-                            transition={{ duration: 0.3, ease: WINUI_EASE }}
-                            className="pointer-events-none absolute inset-0 rounded-full bg-[#22E8B5]/45 ring-1 ring-[#22E8B5]/40 backdrop-blur-md dark:bg-[#22E8B5]/30"
-                          />
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleNavigate(to)}
-                          className={`relative z-10 flex-1 rounded-full ${
-                            active
-                              ? "font-semibold text-[#052e23] hover:bg-transparent dark:text-[#d1fae5]"
-                              : ""
-                          }`}
-                        >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <span className="truncate text-xs">{t(labelKey)}</span>
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isIconOnly
-                    onClick={() => setMobileOpen((v) => !v)}
-                    title={t("nav.expand")}
-                    className={`rounded-full ${
-                      mobileOpen
-                        ? "bg-[#22E8B5]/45 text-[#052e23] ring-1 ring-[#22E8B5]/40 backdrop-blur-md hover:bg-[#22E8B5]/55 dark:bg-[#22E8B5]/30 dark:text-[#d1fae5]"
-                        : ""
-                    }`}
+                  <div
+                    ref={pillGroupRef}
+                    onPointerDown={handlePillPointerDown}
+                    onPointerMove={handlePillPointerMove}
+                    onPointerUp={handlePillPointerUp}
+                    onPointerCancel={handlePillPointerCancel}
+                    className="flex flex-1 touch-none items-center gap-1"
                   >
-                    {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-                  </Button>
+                    {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }, idx) => {
+                      const active =
+                        dragTabIndex !== null ? dragTabIndex === idx : isPathActive(to, end);
+                      return (
+                        <div key={to} className="relative flex flex-1">
+                          {active && (
+                            <motion.span
+                              layoutId="mobile-nav-active-pill"
+                              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                              style={{
+                                backgroundColor:
+                                  "color-mix(in srgb, var(--accent) 72%, transparent)",
+                              }}
+                              className="pointer-events-none absolute inset-0 rounded-full backdrop-blur-md"
+                            />
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={`pointer-events-none relative z-10 flex-1 rounded-full ${
+                              active ? "font-semibold text-[var(--accent-foreground)]" : ""
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate text-xs">{t(labelKey)}</span>
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="relative flex">
+                    {mobileOpen && (
+                      <span
+                        style={{
+                          backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
+                        }}
+                        className="pointer-events-none absolute inset-0 rounded-full backdrop-blur-md"
+                      />
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      isIconOnly
+                      onClick={() => setMobileOpen((v) => !v)}
+                      title={t("nav.expand")}
+                      className={`relative z-10 rounded-full ${
+                        mobileOpen ? "text-[var(--accent-foreground)] hover:bg-transparent" : ""
+                      }`}
+                    >
+                      {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                    </Button>
+                  </div>
                 </>
               ) : (
                 <Button
