@@ -77,8 +77,8 @@ export function FirstSetupPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 sm:p-8 dark:bg-slate-950">
-      <Card className="relative w-full max-w-2xl overflow-hidden gap-6 p-6 sm:p-8">
-        {/* Enlarged low-opacity watermark icon in background layer */}
+      <Card className="relative w-full max-w-3xl gap-4 overflow-hidden p-6 sm:p-8">
+        {/* Enlarged low-opacity gray watermark icon in background layer */}
         <AnimatePresence mode="wait">
           <motion.div
             key={`bg-${step}`}
@@ -86,9 +86,9 @@ export function FirstSetupPage() {
             animate={{ opacity: 1, scale: 1, rotate: 0 }}
             exit={{ opacity: 0, scale: 1.05 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-none absolute -bottom-10 -right-10 z-0 text-[#3359FD] opacity-[0.05] dark:text-[#22E8B5] dark:opacity-[0.08]"
+            className="pointer-events-none absolute -bottom-10 -right-10 z-0 text-slate-400 opacity-[0.10] dark:text-slate-500 dark:opacity-[0.10]"
           >
-            <ActiveIcon className="h-64 w-64 stroke-[1.25]" />
+            <ActiveIcon className="h-72 w-72 stroke-[1.25]" />
           </motion.div>
         </AnimatePresence>
 
@@ -106,8 +106,8 @@ export function FirstSetupPage() {
         </div>
 
         {/* Stepper */}
-        <div className="relative z-10 space-y-3">
-          <div className="grid grid-cols-3 gap-2">
+        <div className="relative z-10 space-y-2">
+          <div className="grid grid-cols-3 gap-1">
             {steps.map(({ id, label, icon: Icon }) => {
               const done = id < step;
               const active = id === step;
@@ -118,7 +118,7 @@ export function FirstSetupPage() {
                   size="sm"
                   isDisabled={id > step && !(id === 3 && accepted)}
                   onClick={() => goToStep(id)}
-                  className={`h-auto justify-center gap-2 py-2 ${
+                  className={`h-auto justify-center gap-1.5 px-2 py-1 ${
                     active
                       ? "text-[#3359FD] dark:text-[#7c97ff]"
                       : done
@@ -147,7 +147,7 @@ export function FirstSetupPage() {
         </div>
 
         {/* Animated step body */}
-        <div className="relative z-10 min-h-[290px] overflow-hidden">
+        <div className="relative z-10 min-h-[340px] overflow-hidden">
           <AnimatePresence mode="wait" custom={direction}>
             <motion.div
               key={step}
@@ -210,7 +210,7 @@ export function FirstSetupPage() {
                     </a>
                   </div>
 
-                  <div className="h-72 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800">
+                  <div className="h-80 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800">
                     <iframe
                       src={EULA_URL}
                       title={t("setup.step.eula")}
