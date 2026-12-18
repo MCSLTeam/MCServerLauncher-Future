@@ -560,14 +560,14 @@ export function AppShell() {
                           ? {
                               x: dragCenterX ?? getSlotRestStyle(activeSlotIndex).x,
                               width: getSlotRestStyle(dragSlotIndex ?? activeSlotIndex).width,
-                              scaleX: 1.14,
-                              scaleY: 1.32,
+                              scaleX: (dragSlotIndex ?? activeSlotIndex) === 3 ? 1.24 : 1.14,
+                              scaleY: (dragSlotIndex ?? activeSlotIndex) === 3 ? 1.24 : 1.32,
                             }
                           : {
                               x: getSlotRestStyle(activeSlotIndex).x,
                               width: getSlotRestStyle(activeSlotIndex).width,
-                              scaleX: isPressingPill ? 1.14 : 1,
-                              scaleY: isPressingPill ? 1.32 : 1,
+                              scaleX: isPressingPill ? (activeSlotIndex === 3 ? 1.24 : 1.14) : 1,
+                              scaleY: isPressingPill ? (activeSlotIndex === 3 ? 1.24 : 1.32) : 1,
                             }
                       }
                       transition={
