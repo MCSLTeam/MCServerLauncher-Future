@@ -61,7 +61,7 @@ export function InstancesPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+              <thead className="border-b border-[var(--border)] bg-[var(--background)] text-xs uppercase text-[var(--muted)]">
                 <tr>
                   <th className="whitespace-nowrap px-4 py-3">{t("instances.name")}</th>
                   <th className="whitespace-nowrap px-4 py-3">{t("instances.desired")}</th>
@@ -70,13 +70,13 @@ export function InstancesPage() {
                   <th className="whitespace-nowrap px-4 py-3 text-right">{t("instances.actions")}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-[var(--border)]">
                 {instances.map((inst) => (
-                  <tr key={inst.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                  <tr key={inst.id} className="hover:bg-[var(--background)]">
                     <td className="px-4 py-3 font-medium">
                       <Link
                         to={`/instances/${inst.id}`}
-                        className="text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+                        className="text-[var(--brand-text)] hover:underline"
                       >
                         {inst.name}
                       </Link>
@@ -91,7 +91,7 @@ export function InstancesPage() {
                           : inst.observed_state}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                    <td className="px-4 py-3 text-[var(--muted)]">
                       {inst.health_state}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">

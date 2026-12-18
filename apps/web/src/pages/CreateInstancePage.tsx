@@ -128,7 +128,7 @@ export function CreateInstancePage() {
               </Select.Popover>
             </Select>
 
-            <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800">
+            <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-3">
               <Select
                 selectedKey={newKind}
                 fullWidth
@@ -186,7 +186,7 @@ export function CreateInstancePage() {
 
         {step === 3 && (
           <div className="space-y-2 text-sm">
-            <p className="text-slate-500 dark:text-slate-400">{t("create.summary")}</p>
+            <p className="text-[var(--muted)]">{t("create.summary")}</p>
             <div>
               <strong>{t("create.name_label")}:</strong> {name || "-"}
             </div>

@@ -105,8 +105,8 @@ export function InstanceDetailPage() {
       convertEol: true,
       fontSize: 13,
       theme: {
-        background: "#0f172a",
-        foreground: "#e2e8f0",
+        background: "#0a0a0a",
+        foreground: "#e5e5e5",
         cursor: "#22E8B5",
       },
     });
@@ -339,7 +339,7 @@ export function InstanceDetailPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-2">
         {(
           [
             ["console", "detail.tab.console"],
@@ -370,20 +370,20 @@ export function InstanceDetailPage() {
 
           <Card className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-500">
+              <label className="text-xs font-medium text-[var(--muted)]">
                 {t("detail.console.program_label")}
               </label>
               <Input value={program} onChange={(e) => setProgram(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-500">
+              <label className="text-xs font-medium text-[var(--muted)]">
                 {t("detail.console.args_label")}
               </label>
               <Input value={argsText} onChange={(e) => setArgsText(e.target.value)} />
             </div>
           </Card>
 
-          <Card className="overflow-hidden bg-[#0f172a] p-2">
+          <Card className="overflow-hidden bg-neutral-950 p-2">
             <div ref={termContainerRef} className="h-[340px] w-full" />
           </Card>
 
@@ -412,7 +412,7 @@ export function InstanceDetailPage() {
       {tab === "files" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm text-slate-500 dark:text-slate-400">
+            <div className="text-sm text-[var(--muted)]">
               {t("detail.files.path")}: <code className="font-mono">{cwd}</code>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -456,7 +456,7 @@ export function InstanceDetailPage() {
             </div>
           </div>
 
-          {uploadStatus && <p className="text-xs text-[#3359FD]">{uploadStatus}</p>}
+          {uploadStatus && <p className="text-xs text-[var(--brand-text)]">{uploadStatus}</p>}
 
           {editingPath ? (
             <Card className="space-y-3 p-4">
@@ -489,7 +489,7 @@ export function InstanceDetailPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                    <thead className="border-b border-[var(--border)] bg-[var(--background)] text-xs uppercase text-[var(--muted)]">
                       <tr>
                         <th className="whitespace-nowrap px-4 py-3">{t("detail.files.name")}</th>
                         <th className="whitespace-nowrap px-4 py-3">{t("detail.files.type")}</th>
@@ -499,7 +499,7 @@ export function InstanceDetailPage() {
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    <tbody className="divide-y divide-[var(--border)]">
                       {entries.map((entry) => (
                         <tr key={entry.name}>
                           <td className="px-4 py-2.5">
@@ -507,15 +507,15 @@ export function InstanceDetailPage() {
                               size="sm"
                               variant="ghost"
                               onClick={() => void handleOpenFile(entry)}
-                              className="max-w-full justify-start truncate px-2 font-medium text-[#3359FD] dark:text-[#7c97ff]"
+                              className="max-w-full justify-start truncate px-2 font-medium text-[var(--brand-text)]"
                             >
                               {entry.name}
                             </Button>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">
+                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[var(--muted)]">
                             {entry.is_dir ? t("detail.files.dir") : t("detail.files.file")}
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500">
+                          <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[var(--muted)]">
                             {entry.is_dir ? "-" : `${entry.size} B`}
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-right">
@@ -568,7 +568,7 @@ export function InstanceDetailPage() {
               <Save className="h-3.5 w-3.5" />
               {t("action.save")}
             </Button>
-            {savedNotice && <span className="text-xs text-[#22E8B5]">{savedNotice}</span>}
+            {savedNotice && <span className="text-xs text-[var(--brand-text)]">{savedNotice}</span>}
           </div>
         </Card>
       )}
@@ -588,7 +588,7 @@ export function InstanceDetailPage() {
               <Save className="h-3.5 w-3.5" />
               {t("action.save")}
             </Button>
-            {savedNotice && <span className="text-xs text-[#22E8B5]">{savedNotice}</span>}
+            {savedNotice && <span className="text-xs text-[var(--brand-text)]">{savedNotice}</span>}
           </div>
         </Card>
       )}
@@ -596,15 +596,15 @@ export function InstanceDetailPage() {
       {tab === "report" && (
         <Card className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
           <div>
-            <div className="text-xs text-slate-500">{t("detail.report.attachable")}</div>
+            <div className="text-xs text-[var(--muted)]">{t("detail.report.attachable")}</div>
             <div className="mt-1 font-semibold">{String(proc?.console_attachable ?? false)}</div>
           </div>
           <div>
-            <div className="text-xs text-slate-500">{t("detail.report.log_only")}</div>
+            <div className="text-xs text-[var(--muted)]">{t("detail.report.log_only")}</div>
             <div className="mt-1 font-semibold">{String(proc?.log_only_after_restart ?? false)}</div>
           </div>
           <div>
-            <div className="text-xs text-slate-500">{t("detail.report.version")}</div>
+            <div className="text-xs text-[var(--muted)]">{t("detail.report.version")}</div>
             <div className="mt-1 font-semibold">{instance?.version ?? "-"}</div>
           </div>
         </Card>

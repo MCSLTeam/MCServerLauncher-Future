@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
@@ -16,6 +17,17 @@ const queryClient = new QueryClient();
 
 export function App() {
   const setupDone = useUiStore((s) => s.setupDone);
+  const dark = useUiStore((s) => s.dark);
+  const locale = useUiStore((s) => s.locale);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }, [dark]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   if (!setupDone) {
     return (

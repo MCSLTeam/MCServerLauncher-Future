@@ -9,8 +9,9 @@ import {
 export * from "@heroui/react";
 
 export const BRAND_COLORS = {
-  primary: "#3359FD",
-  primaryHover: "#2748D8",
+  primary: "#22E8B5",
+  primaryHover: "#1AD1A2",
+  primaryForeground: "#052E23",
   accent: "#22E8B5",
 } as const;
 
@@ -76,9 +77,7 @@ export function Card({
   className?: string;
 }) {
   return (
-    <HeroCard
-      className={`border border-slate-200 shadow-none dark:border-slate-800 ${className}`}
-    >
+    <HeroCard className={`border border-[var(--border)] shadow-none ${className}`}>
       {children}
     </HeroCard>
   );

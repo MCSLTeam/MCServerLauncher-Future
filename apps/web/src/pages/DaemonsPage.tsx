@@ -30,7 +30,7 @@ export function DaemonsPage() {
         {nodes.length === 0 ? (
           <EmptyState message={t("daemons.empty")} />
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          <ul className="divide-y divide-[var(--border)]">
             {nodes.map((node) => {
               const isActive = activeNodeId === node.id && connState === "connected";
               return (
@@ -40,11 +40,11 @@ export function DaemonsPage() {
                       <span className="font-semibold">{node.name}</span>
                       {isActive && <Badge tone="success">{t("daemons.active")}</Badge>}
                     </div>
-                    <div className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">
+                    <div className="truncate font-mono text-xs text-[var(--muted)]">
                       {node.endpointUrl}
                     </div>
                     {node.tofuFingerprint && (
-                      <div className="mt-1 font-mono text-[11px] text-slate-400">
+                      <div className="mt-1 font-mono text-[11px] text-[var(--muted)]">
                         {t("daemons.tofu")}: {node.tofuFingerprint}
                       </div>
                     )}

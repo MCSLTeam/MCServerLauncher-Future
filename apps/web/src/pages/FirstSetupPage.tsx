@@ -5,9 +5,11 @@ import {
   ArrowRight,
   Check,
   ExternalLink,
+  Moon,
   Server,
   ShieldCheck,
   Sparkles,
+  Sun,
 } from "lucide-react";
 
 import { LOCALE_LABELS, SUPPORTED_LOCALES, type Locale } from "@mcslteam/mcsl-locales";
@@ -34,7 +36,7 @@ const stepVariants = {
 };
 
 export function FirstSetupPage() {
-  const { locale, setLocale, setSetupDone, t } = useUiStore();
+  const { locale, dark, setLocale, toggleDark, setSetupDone, t } = useUiStore();
   const { addNode, connectNode } = useMfpStore();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -76,7 +78,7 @@ export function FirstSetupPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 sm:p-8 dark:bg-slate-950">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--background)] p-4 text-[var(--foreground)] sm:p-8">
       <Card className="relative w-full max-w-3xl gap-4 overflow-hidden p-6 sm:p-8">
         {/* Enlarged low-opacity gray watermark icon in background layer */}
         <AnimatePresence mode="wait">
@@ -86,23 +88,34 @@ export function FirstSetupPage() {
             animate={{ opacity: 1, scale: 1, rotate: 0 }}
             exit={{ opacity: 0, scale: 1.05 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-none absolute -bottom-10 -right-10 z-0 text-slate-400 opacity-[0.10] dark:text-slate-500 dark:opacity-[0.10]"
+            className="pointer-events-none absolute -bottom-10 -right-10 z-0 text-neutral-400 opacity-[0.10] dark:text-neutral-500 dark:opacity-[0.10]"
           >
             <ActiveIcon className="h-72 w-72 stroke-[1.25]" />
           </motion.div>
         </AnimatePresence>
 
         {/* Header — bare logo without any box shell */}
-        <div className="relative z-10 flex items-center gap-3">
-          <img src="/logo.svg" alt="MCSL Future" className="h-10 w-10 shrink-0" />
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-bold tracking-tight">
-              {t("app.name")} <span className="text-[#3359FD]">{t("app.brand")}</span>
-            </h1>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-              {t("app.tagline")}
-            </p>
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <img src="/logo.svg" alt="MCSL Future" className="h-10 w-10 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-bold tracking-tight">
+                {t("app.name")} <span className="text-[var(--brand-text)]">{t("app.brand")}</span>
+              </h1>
+              <p className="truncate text-xs text-[var(--muted)]">
+                {t("app.tagline")}
+              </p>
+            </div>
           </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            onClick={toggleDark}
+            title={t("settings.theme")}
+          >
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
         </div>
 
         {/* Stepper */}
@@ -119,15 +132,13 @@ export function FirstSetupPage() {
                   isDisabled={id > step && !(id === 3 && accepted)}
                   onClick={() => goToStep(id)}
                   className={`h-auto justify-center gap-1.5 px-2 py-1 ${
-                    active
-                      ? "text-[#3359FD] dark:text-[#7c97ff]"
-                      : done
-                        ? "text-emerald-700 dark:text-[#22E8B5]"
-                        : "text-slate-400 dark:text-slate-500"
+                    active || done
+                      ? "text-[var(--brand-text)]"
+                      : "text-[var(--muted)]"
                   }`}
                 >
                   {done ? (
-                    <Check className="h-4 w-4 shrink-0 text-[#22E8B5]" />
+                    <Check className="h-4 w-4 shrink-0 text-[var(--brand-text)]" />
                   ) : (
                     <Icon className="h-4 w-4 shrink-0" />
                   )}
@@ -136,9 +147,9 @@ export function FirstSetupPage() {
               );
             })}
           </div>
-          <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--default)]">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-[#3359FD] to-[#22E8B5]"
+              className="h-full rounded-full bg-[#22E8B5]"
               initial={false}
               animate={{ width: `${(step / steps.length) * 100}%` }}
               transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
@@ -164,7 +175,7 @@ export function FirstSetupPage() {
                   <img src="/logo.svg" alt="MCSL Future" className="h-20 w-20" />
                   <div>
                     <h2 className="text-xl font-bold">{t("setup.title")}</h2>
-                    <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                    <p className="mt-2 max-w-md text-sm leading-relaxed text-[var(--muted)]">
                       {t("setup.welcome_body")}
                     </p>
                   </div>
@@ -203,14 +214,14 @@ export function FirstSetupPage() {
                       href={EULA_URL}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-[var(--brand-text)] hover:underline"
                     >
                       <span>{EULA_URL}</span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
                   </div>
 
-                  <div className="h-80 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800">
+                  <div className="h-80 overflow-hidden rounded-xl border border-[var(--border)] bg-white">
                     <iframe
                       src={EULA_URL}
                       title={t("setup.step.eula")}
@@ -231,7 +242,7 @@ export function FirstSetupPage() {
                         <Label>{t("setup.eula_accept")}</Label>
                       </Checkbox.Content>
                     </Checkbox>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                    <span className="text-xs text-[var(--muted)]">
                       {t("setup.eula_body")}
                     </span>
                   </div>
@@ -242,7 +253,7 @@ export function FirstSetupPage() {
                 <div className="space-y-4 py-2">
                   <div>
                     <h2 className="text-base font-semibold">{t("setup.step.daemon")}</h2>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    <p className="mt-1 text-sm text-[var(--muted)]">
                       {t("setup.daemon_body")}
                     </p>
                   </div>
@@ -268,7 +279,7 @@ export function FirstSetupPage() {
         </div>
 
         {/* Footer actions */}
-        <div className="relative z-10 flex items-center justify-between border-t border-slate-200 pt-5 dark:border-slate-800">
+        <div className="relative z-10 flex items-center justify-between border-t border-[var(--border)] pt-5">
           <Button variant="ghost" size="sm" onClick={() => setSetupDone(true)}>
             {t("setup.skip")}
           </Button>

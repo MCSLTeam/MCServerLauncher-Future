@@ -41,7 +41,7 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="border-t border-[var(--border)] pt-4">
           <Button size="sm" onClick={() => setSetupDone(false)}>
             {t("settings.reset_setup")}
           </Button>
@@ -61,20 +61,20 @@ export function HelpPage() {
 
       <Card className="space-y-3 p-6 text-sm">
         <div className="text-base font-bold">
-          {t("app.name")} <span className="text-[#3359FD]">{t("app.brand")}</span>
+          {t("app.name")} <span className="text-[var(--brand-text)]">{t("app.brand")}</span>
         </div>
-        <div className="text-slate-600 dark:text-slate-300">
+        <div className="text-[var(--muted)]">
           {t("home.metric.protocol")}: <strong>v{PROTOCOL_VERSION}</strong>
         </div>
-        <div className="text-slate-600 dark:text-slate-300">
+        <div className="text-[var(--muted)]">
           {t("help.rpc_count")}: <strong>{discoveredRpcCount || 106}</strong>
         </div>
-        <p className="text-slate-500 dark:text-slate-400">{t("help.license")}</p>
+        <p className="text-[var(--muted)]">{t("help.license")}</p>
         <a
           href="https://github.com/MCSLTeam/MCServerLauncher-Future/blob/master/CLA.md"
           target="_blank"
           rel="noreferrer"
-          className="inline-block text-[#3359FD] hover:underline dark:text-[#7c97ff]"
+          className="inline-block text-[var(--brand-text)] hover:underline"
         >
           {t("help.cla")}
         </a>

@@ -92,7 +92,7 @@ export function ExtensionsPage() {
         {webhooks.length === 0 ? (
           <EmptyState message={t("extensions.webhooks_empty")} />
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          <ul className="divide-y divide-[var(--border)]">
             {webhooks.map((w) => (
               <li key={w.id} className="flex items-center justify-between py-2.5 text-sm">
                 <span className="font-mono text-xs">{w.url}</span>

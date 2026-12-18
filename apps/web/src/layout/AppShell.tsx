@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Blocks,
@@ -47,30 +46,21 @@ export function AppShell() {
     useUiStore();
   const { connState, refreshInstances, disconnect } = useMfpStore();
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-  }, [dark]);
-
-  useEffect(() => {
-    document.documentElement.lang = locale;
-  }, [locale]);
-
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
       <aside
-        className={`flex shrink-0 flex-col border-r border-slate-200 bg-white transition-all dark:border-slate-800 dark:bg-slate-900 ${
+        className={`flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] ${
           sidebarCollapsed ? "w-[68px]" : "w-[240px]"
         }`}
       >
-        <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
+        <div className="flex h-16 items-center gap-3 border-b border-[var(--border)] px-4">
           <img src="/logo.svg" alt="MCSL Future" className="h-8 w-8 shrink-0" />
           {!sidebarCollapsed && (
             <div className="min-w-0">
               <div className="truncate text-sm font-bold leading-tight">
-                {t("app.name")} <span className="text-[#3359FD]">{t("app.brand")}</span>
+                {t("app.name")} <span className="text-[var(--brand-text)]">{t("app.brand")}</span>
               </div>
-              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="truncate text-[11px] text-[var(--muted)]">
                 MFP v{PROTOCOL_VERSION}
               </div>
             </div>
@@ -85,12 +75,12 @@ export function AppShell() {
               end={end}
               title={sidebarCollapsed ? t(labelKey) : undefined}
               className={({ isActive }) =>
-                `flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                `flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
                   sidebarCollapsed ? "justify-center px-0" : ""
                 } ${
                   isActive
-                    ? "bg-[#3359FD] text-white"
-                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                    : "text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]"
                 }`
               }
             >
@@ -100,19 +90,19 @@ export function AppShell() {
           ))}
         </nav>
 
-        <div className="space-y-1 border-t border-slate-200 p-2 dark:border-slate-800">
+        <div className="space-y-1 border-t border-[var(--border)] p-2">
           {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               title={sidebarCollapsed ? t(labelKey) : undefined}
               className={({ isActive }) =>
-                `flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                `flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
                   sidebarCollapsed ? "justify-center px-0" : ""
                 } ${
                   isActive
-                    ? "bg-[#3359FD] text-white"
-                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                    : "text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]"
                 }`
               }
             >
@@ -167,19 +157,19 @@ export function AppShell() {
 
       <main className="flex-1 overflow-y-auto p-6 lg:p-8">
         <div className="mx-auto max-w-6xl space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3">
             <div className="flex items-center gap-2 text-sm font-medium">
               {connState === "connected" ? (
                 <>
                   <span className="h-2.5 w-2.5 rounded-full bg-[#22E8B5]" />
-                  <Wifi className="h-4 w-4 text-[#22E8B5]" />
+                  <Wifi className="h-4 w-4 text-[var(--brand-text)]" />
                   <span>{t("status.connected")}</span>
                 </>
               ) : (
                 <>
-                  <span className="h-2.5 w-2.5 rounded-full bg-slate-400" />
-                  <WifiOff className="h-4 w-4 text-slate-400" />
-                  <span className="text-slate-500 dark:text-slate-400">
+                  <span className="h-2.5 w-2.5 rounded-full bg-neutral-400" />
+                  <WifiOff className="h-4 w-4 text-[var(--muted)]" />
+                  <span className="text-[var(--muted)]">
                     {connState === "connecting"
                       ? t("status.connecting")
                       : connState === "reconnecting"

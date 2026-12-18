@@ -48,8 +48,8 @@ export function HomePage() {
       <PageHeader title={t("home.title")} subtitle={t("home.subtitle")} />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label={t("home.metric.nodes")} value={String(nodes.length)} accent="#3359FD" />
-        <StatCard label={t("home.metric.instances")} value={String(instances.length)} accent="#3359FD" />
+        <StatCard label={t("home.metric.nodes")} value={String(nodes.length)} accent="var(--brand-text)" />
+        <StatCard label={t("home.metric.instances")} value={String(instances.length)} accent="var(--brand-text)" />
         <StatCard label={t("home.metric.running")} value={String(runningCount)} accent="#22E8B5" />
         <StatCard
           label={t("home.metric.uptime")}
@@ -82,11 +82,11 @@ export function HomePage() {
           {audit.length === 0 ? (
             <EmptyState message={t("home.audit.empty")} />
           ) : (
-            <ul className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800">
+            <ul className="mt-3 divide-y divide-[var(--border)] text-xs">
               {audit.map((entry) => (
                 <li key={entry.id} className="flex items-center justify-between py-2">
                   <span className="font-mono">{entry.action}</span>
-                  <span className="text-slate-500">{entry.principal}</span>
+                  <span className="text-[var(--muted)]">{entry.principal}</span>
                 </li>
               ))}
             </ul>
@@ -98,11 +98,11 @@ export function HomePage() {
           {ops.length === 0 ? (
             <EmptyState message={t("home.ops.empty")} />
           ) : (
-            <ul className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800">
+            <ul className="mt-3 divide-y divide-[var(--border)] text-xs">
               {ops.map((op) => (
                 <li key={op.id} className="flex items-center justify-between py-2">
                   <span>{op.kind}</span>
-                  <span className="text-slate-500">{op.status}</span>
+                  <span className="text-[var(--muted)]">{op.status}</span>
                 </li>
               ))}
             </ul>
@@ -116,7 +116,7 @@ export function HomePage() {
 function StatCard({ label, value, accent }: { label: string; value: string; accent: string }) {
   return (
     <Card className="p-5">
-      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="text-xs font-medium text-[var(--muted)]">{label}</div>
       <div className="mt-2 flex items-center justify-between">
         <span className="text-2xl font-bold">{value}</span>
         <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accent }} />
