@@ -147,7 +147,7 @@ export function AppShell() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={() => setMobileOpen(false)}
-            className="fixed inset-0 z-20 bg-black/20 backdrop-blur-sm md:hidden"
+            className="fixed inset-0 z-20 bg-black/20 md:hidden"
           />
         )}
       </AnimatePresence>
