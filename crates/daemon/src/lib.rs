@@ -3,6 +3,7 @@
 
 pub mod dispatcher;
 pub mod events;
+pub mod file_session;
 pub mod scheduler;
 pub mod server;
 
