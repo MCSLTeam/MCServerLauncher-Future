@@ -21,13 +21,14 @@
 
 MCServerLauncher Future 是新一代服务器管理软件，作为 [MCServerLauncher 2](https://github.com/MCSLTeam/MCSL2) 的下一世代产品，提供统一的多节点、多实例、控制台与文件管理体验。
 
-## 架构组件
+## 核心特性
 
-- **`mcsl`（`crates/mcsl`）**：单产物可执行入口，默认双启 `mcsl-client` 与 `mcsl-daemon`，也支持 `--daemon-only` / `--client-only` 独立运行。
-- **`mcsl-daemon`（`crates/daemon`）**：单节点权威运行时，提供 `/api/v2` WebSocket（MFP v2 JSON-RPC 2.0 + 32-byte 二进制帧）、PTY 托管、多车道优先级调度与进程外插件运行。
-- **`mcsl-client`（`crates/client`）**：多节点控制面，负责用户认证/RBAC、节点凭据库、`/proxy/{daemon_id}/api/v2` 零解析透明中继（含 TOFU 指纹钉扎）与静态 WebUI 托管。
-- **WebUI（`apps/web/`）**：基于 React 19、Vite、HeroUI、Tailwind CSS v4、xterm.js 与 Monaco Editor 构建的纯客户端 SPA（支持 WCO 无边框 PWA）。
-- **协议仓库（`mcsl-future-protocol`）**：独立维护 MFP v2 协议文档，与 `crates/protocol` 保持同步。
+- **单文件零依赖部署**：内置完整 WebUI 的单一可执行文件，开箱即用，也支持节点端与控制端独立部署。
+- **多节点与多实例管理**：在一个统一界面中集中管理多台主机上的 Minecraft 服务端及通用控制台进程，内置基于角色的权限控制（RBAC）。
+- **实时终端与状态监控**：基于 `xterm.js` 的低延迟交互式 PTY 控制台，实时查看进程状态与资源占用。
+- **内置文件管理与编辑器**：在浏览器中直接浏览、上传/下载文件，并通过 Monaco Editor 在线编辑服务端配置。
+- **现代化 WebUI 与 PWA**：基于 React 19 + HeroUI 的响应式界面，支持 WCO 无边框 PWA 桌面级体验与多语言国际化。
+- **可扩展插件生态**：支持沙箱隔离的进程外插件机制，并配套扩展模板设计器与插件市场。
 
 ## 开发环境要求
 

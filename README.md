@@ -21,13 +21,14 @@ English | [简体中文](README_ZH.md)
 
 MCServerLauncher Future is the next generation of server management software for Minecraft servers and general console applications, evolving from [MCServerLauncher 2](https://github.com/MCSLTeam/MCSL2).
 
-## Architecture
+## Features
 
-- **`mcsl` (`crates/mcsl`)**: Unified single-binary distribution launching both `mcsl-client` and `mcsl-daemon` by default, or standalone via `--daemon-only` / `--client-only`.
-- **`mcsl-daemon` (`crates/daemon`)**: Authoritative single-node runtime providing `/api/v2` WebSocket (MFP v2 JSON-RPC 2.0 + 32-byte binary frames), PTY supervision, multi-lane scheduling, and out-of-process plugins.
-- **`mcsl-client` (`crates/client`)**: Multi-node control plane with IAM/RBAC, encrypted credential vault, `/proxy/{daemon_id}/api/v2` transparent WebSocket relay with TOFU pinning, and embedded static WebUI.
-- **WebUI (`apps/web/`)**: Pure client-side SPA built with React 19, Vite, HeroUI, Tailwind CSS v4, xterm.js, and Monaco Editor (WCO borderless PWA supported).
-- **Protocol (`mcsl-future-protocol`)**: Standalone MFP v2 specification repository kept in sync with `crates/protocol`.
+- **Single-Binary Deployment**: Ship and run one zero-dependency executable with built-in WebUI, or run node and control plane independently.
+- **Multi-Node & Instance Management**: Manage Minecraft servers and general console processes across multiple hosts from a single unified interface with role-based access control (RBAC).
+- **Real-Time Terminal & Monitoring**: Low-latency interactive PTY console powered by `xterm.js`, live process status, and resource telemetry.
+- **Built-In File Manager & Editor**: Browse, upload/download, and safely edit server configuration files directly in the browser with Monaco Editor.
+- **Desktop-Like WebUI & PWA**: Responsive React 19 + HeroUI interface with Window Controls Overlay (WCO) borderless PWA support and multi-language localization.
+- **Extensible Plugin Ecosystem**: Extend functionality with sandboxed out-of-process plugins, plus dedicated template/extension designer and marketplace tooling.
 
 ## Development Requirements
 
