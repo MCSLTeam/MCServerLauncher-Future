@@ -1,0 +1,10 @@
+{
+  "name": "@mcsl/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "echo 'web dev placeholder (pending Phase 3 migration)'",
+    "build": "echo 'web build placeholder (pending Phase 3 migration)'"
+  }
+}

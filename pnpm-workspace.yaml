@@ -1,0 +1,6 @@
+packages:
+  - "web"
+  - "packages/*"
+  - "tools/designer"
+  - "apps/market"
+  - "services/registry"
