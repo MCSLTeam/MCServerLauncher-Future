@@ -6,8 +6,8 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev:web": "pnpm --filter @mcsl/web dev",
-    "build:web": "pnpm --filter @mcsl/web build",
+    "dev:web": "pnpm --filter @mcslteam/web dev",
+    "build:web": "pnpm --filter @mcslteam/web build",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test"
