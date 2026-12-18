@@ -1,8 +1,23 @@
 MCServerLauncher Future
-Copyright 2022-2026 MCSLTeam
+Copyright (c) 2022-2026 MCSLTeam
 
-Original MCSLTeam source code and documentation are licensed under the
-Apache License, Version 2.0. See LICENSE.
+Licensing Overview (Dual-License & Component Split)
+---------------------------------------------------
 
-Third-party components retain their own copyrights and license terms.
-See docs/THIRD-PARTY-NOTICES.md and the notices supplied with those components.
+1. Core Applications (mcsl, mcsl-daemon, mcsl-client, apps/web, apps/designer, apps/market, apps/registry):
+   Licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only).
+   See the LICENSE file for the full text.
+
+   Commercial Licensing:
+   If you wish to use, modify, redistribute, OEM-brand, or operate the core applications
+   as a closed-source commercial or hosted SaaS service without complying with the terms
+   of AGPL-3.0-only, please contact MCSLTeam (services@mcsl.com.cn) to obtain a separate
+   commercial license.
+
+2. SDK & Protocol Libraries (crates/protocol, crates/plugin-sdk, packages/protocol-ts):
+   Licensed under the Apache License, Version 2.0 (Apache-2.0).
+   See the LICENSE-APACHE file for the full text.
+
+3. Historical Contributions:
+   Prior releases (1.x / pre-2.0 rewrite) were distributed under the Apache License,
+   Version 2.0. The Apache-2.0 license text is preserved in LICENSE-APACHE.
