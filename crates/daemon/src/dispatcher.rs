@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mcsl_core::domain::InstanceRecord;
+use mcsl_core::domain::{InstanceRecord, OperationStatus, RuntimeKind};
 use mcsl_core::repository::{
     InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository, RepositoryError,
 };
@@ -23,6 +23,10 @@ use uuid::Uuid;
 use crate::auth::AuthManager;
 use crate::events::{EventHub, parse_cursor};
 use crate::file_session::FileSessionManager;
+use crate::services::{
+    AuditLog, HOOK_POINTS, InstanceMetaStore, RuntimeManager, SubscriptionLedger, WebhookManager,
+    WebhookRecord,
+};
 
 /// Current Unix timestamp in milliseconds.
 pub fn now_ms() -> i64 {
@@ -67,6 +71,11 @@ pub struct DaemonState {
     pub events: Arc<EventHub>,
     pub uploads: Arc<FileSessionManager>,
     pub auth: Arc<AuthManager>,
+    pub runtimes: Arc<RuntimeManager>,
+    pub webhooks: Arc<WebhookManager>,
+    pub audit: Arc<AuditLog>,
+    pub instance_meta: Arc<InstanceMetaStore>,
+    pub subscriptions: Arc<std::sync::Mutex<SubscriptionLedger>>,
     pub require_auth: bool,
     pub data_fs: Option<ScopedFs>,
 }
@@ -86,6 +95,11 @@ impl DaemonState {
             events: Arc::new(EventHub::default()),
             uploads: Arc::new(FileSessionManager::new()),
             auth: Arc::new(AuthManager::new()),
+            runtimes: Arc::new(RuntimeManager::new()),
+            webhooks: Arc::new(WebhookManager::new()),
+            audit: Arc::new(AuditLog::default()),
+            instance_meta: Arc::new(InstanceMetaStore::new()),
+            subscriptions: Arc::new(std::sync::Mutex::new(SubscriptionLedger::new())),
             require_auth: false,
             data_fs: None,
         }
@@ -340,6 +354,539 @@ fn dispatch_request_inner(
     match req.method.as_str() {
         "rpc.discover" => ok_json(id, discover_document()),
         "mcsl.daemon.ping" => ok_json(id, json!({ "time": now_ms() })),
+        "mcsl.daemon.shutdown.request" => {
+            state.audit.record(
+                now_ms(),
+                &ctx.principal,
+                "daemon.shutdown.request",
+                None,
+                json!({}),
+            );
+            ok_json(id, json!({ "accepted": true }))
+        }
+        "mcsl.event.subscribe" => {
+            let event = match get_string(params, "event") {
+                Ok(e) => e,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            if EventKind::from_method(&event).is_none() {
+                return error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    format!("Unknown event: {event}"),
+                    DaemonErrorKind::Validation,
+                    "INVALID_PARAMS",
+                );
+            }
+            let added = state
+                .subscriptions
+                .lock()
+                .expect("mutex poisoned")
+                .subscribe(event.clone());
+            ok_json(
+                id,
+                json!({ "event": event, "subscribed": true, "added": added }),
+            )
+        }
+        "mcsl.event.unsubscribe" => {
+            let event = match get_string(params, "event") {
+                Ok(e) => e,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let removed = state
+                .subscriptions
+                .lock()
+                .expect("mutex poisoned")
+                .unsubscribe(&event);
+            ok_json(id, json!({ "event": event, "unsubscribed": removed }))
+        }
+        "mcsl.runtime.list" => {
+            let kind = params
+                .get("kind")
+                .and_then(|v| serde_json::from_value::<RuntimeKind>(v.clone()).ok());
+            ok_json(id, json!({ "runtimes": state.runtimes.list(kind) }))
+        }
+        "mcsl.runtime.get" => {
+            let rid = match get_uuid(params, "runtime_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.runtimes.get(rid) {
+                Some(rt) => ok_json(id, json!({ "runtime": rt })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "runtime not found",
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.runtime.detect" => ok_json(id, json!({ "detected": state.runtimes.detect() })),
+        "mcsl.runtime.register" => {
+            let kind: RuntimeKind = match params
+                .get("kind")
+                .cloned()
+                .ok_or(())
+                .and_then(|v| serde_json::from_value(v).map_err(|_| ()))
+            {
+                Ok(k) => k,
+                Err(()) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "valid runtime kind is required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let (version, exec_path) = match (
+                get_string(params, "version"),
+                get_string(params, "executable_path"),
+            ) {
+                (Ok(v), Ok(p)) => (v, p),
+                _ => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "version and executable_path are required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let rt = state.runtimes.register(kind, version, exec_path);
+            ok_json(id, json!({ "runtime": rt }))
+        }
+        "mcsl.runtime.remove" => {
+            let rid = match get_uuid(params, "runtime_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.runtimes.remove(rid) {
+                Some(rt) => ok_json(id, json!({ "runtime_id": rt.id, "removed": true })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "runtime not found",
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.runtime.catalog.query" => ok_json(id, json!({ "items": [] })),
+        "mcsl.runtime.install.plan" => {
+            ok_json(id, json!({ "plan_id": Uuid::new_v4(), "steps": [] }))
+        }
+        "mcsl.runtime.install.execute" => error_json(
+            Some(id),
+            error_code::INTERNAL_ERROR,
+            "runtime auto-install requires external download provider",
+            DaemonErrorKind::Internal,
+            "PROVIDER_UNAVAILABLE",
+        ),
+        "mcsl.runtime.default.get" => {
+            let kind: RuntimeKind = match params
+                .get("kind")
+                .cloned()
+                .ok_or(())
+                .and_then(|v| serde_json::from_value(v).map_err(|_| ()))
+            {
+                Ok(k) => k,
+                Err(()) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "valid runtime kind is required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            ok_json(id, json!({ "runtime": state.runtimes.get_default(kind) }))
+        }
+        "mcsl.runtime.default.set" => {
+            let kind: RuntimeKind = match params
+                .get("kind")
+                .cloned()
+                .ok_or(())
+                .and_then(|v| serde_json::from_value(v).map_err(|_| ()))
+            {
+                Ok(k) => k,
+                Err(()) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "valid runtime kind is required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let rid = match get_uuid(params, "runtime_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.runtimes.set_default(kind, rid) {
+                Ok(rt) => ok_json(id, json!({ "runtime": rt })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::CONFLICT,
+                    msg,
+                    DaemonErrorKind::Conflict,
+                    daemon_error_code::INVALID_STATE,
+                ),
+            }
+        }
+        "mcsl.runtime.binding.get" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            ok_json(
+                id,
+                json!({ "instance_id": iid, "runtime_id": state.runtimes.get_binding(iid) }),
+            )
+        }
+        "mcsl.runtime.binding.set" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let rid = params
+                .get("runtime_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            match state.runtimes.set_binding(iid, rid) {
+                Ok(()) => ok_json(id, json!({ "instance_id": iid, "runtime_id": rid })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    msg,
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.instance.settings.get" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            ok_json(
+                id,
+                json!({ "instance_id": iid, "settings": state.instance_meta.get_settings(iid) }),
+            )
+        }
+        "mcsl.instance.settings.update" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let settings = params.get("settings").cloned().unwrap_or_else(|| json!({}));
+            let saved = state.instance_meta.set_settings(iid, settings);
+            ok_json(id, json!({ "instance_id": iid, "settings": saved }))
+        }
+        "mcsl.instance.event-rules.get" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            ok_json(
+                id,
+                json!({ "instance_id": iid, "rules": state.instance_meta.get_event_rules(iid) }),
+            )
+        }
+        "mcsl.instance.event-rules.update" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let rules = params.get("rules").cloned().unwrap_or_else(|| json!([]));
+            let saved = state.instance_meta.set_event_rules(iid, rules);
+            ok_json(id, json!({ "instance_id": iid, "rules": saved }))
+        }
+        "mcsl.instance.report.list" => {
+            let reports: Vec<Value> = InstanceRepository::list(state.store.as_ref())
+                .into_iter()
+                .map(|inst| {
+                    json!({
+                        "instance_id": inst.id,
+                        "name": inst.name,
+                        "desired_state": inst.desired_state,
+                        "observed_state": inst.observed_state,
+                        "health_state": inst.health_state,
+                    })
+                })
+                .collect();
+            ok_json(id, json!({ "reports": reports }))
+        }
+        "mcsl.instance.report.get" => {
+            let iid = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match InstanceRepository::get(state.store.as_ref(), iid) {
+                Some(inst) => ok_json(
+                    id,
+                    json!({
+                        "instance_id": inst.id,
+                        "name": inst.name,
+                        "desired_state": inst.desired_state,
+                        "observed_state": inst.observed_state,
+                        "health_state": inst.health_state,
+                        "console_attachable": inst.observed_state.is_console_attachable(),
+                        "log_only_after_restart": inst.observed_state.is_log_only_after_restart(),
+                    }),
+                ),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "instance not found",
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.operation.cancel" => {
+            let op_id = match get_uuid(params, "operation_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let Some(mut op) = OperationRepository::get(state.store.as_ref(), op_id) else {
+                return error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "operation not found",
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                );
+            };
+            if op.status.is_terminal() {
+                return error_json(
+                    Some(id),
+                    error_code::CONFLICT,
+                    "operation already in terminal state",
+                    DaemonErrorKind::Conflict,
+                    daemon_error_code::INVALID_STATE,
+                );
+            }
+            let ts = now_ms();
+            op.status = OperationStatus::Cancelled;
+            op.version += 1;
+            op.updated_at_ms = ts;
+            op.completed_at_ms = Some(ts);
+            match OperationRepository::upsert(state.store.as_ref(), op) {
+                Ok(saved) => ok_json(id, json!({ "operation": saved })),
+                Err(err) => map_repo_error(id, err),
+            }
+        }
+        "mcsl.hook.list" => ok_json(id, json!({ "hooks": HOOK_POINTS })),
+        "mcsl.webhook.list" => ok_json(id, json!({ "webhooks": state.webhooks.list() })),
+        "mcsl.webhook.upsert" => {
+            let url = match get_string(params, "url") {
+                Ok(u) => u,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let wid = params
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+                .unwrap_or_else(Uuid::new_v4);
+            let events: Vec<String> = params
+                .get("events")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(ToOwned::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let saved = state.webhooks.upsert(WebhookRecord {
+                id: wid,
+                url,
+                events,
+                enabled,
+            });
+            ok_json(id, json!({ "webhook": saved }))
+        }
+        "mcsl.webhook.delete" => {
+            let wid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.webhooks.delete(wid) {
+                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "webhook not found",
+                    DaemonErrorKind::NotFound,
+                    daemon_error_code::RESOURCE_NOT_FOUND,
+                ),
+            }
+        }
+        "mcsl.audit.query" => {
+            let action = params.get("action").and_then(Value::as_str);
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(50);
+            ok_json(id, json!({ "entries": state.audit.query(action, limit) }))
+        }
+        "mcsl.monitoring.current.get" => {
+            let ts = now_ms();
+            ok_json(
+                id,
+                json!({
+                    "timestamp": ts,
+                    "uptime_ms": (ts - state.start_timestamp_ms).max(0),
+                    "os": std::env::consts::OS,
+                    "arch": std::env::consts::ARCH,
+                    "instance_count": InstanceRepository::list(state.store.as_ref()).len(),
+                }),
+            )
+        }
+        "mcsl.monitoring.query" => {
+            let ts = now_ms();
+            ok_json(
+                id,
+                json!({
+                    "samples": [{
+                        "timestamp": ts,
+                        "uptime_ms": (ts - state.start_timestamp_ms).max(0),
+                        "instance_count": InstanceRepository::list(state.store.as_ref()).len(),
+                    }]
+                }),
+            )
+        }
         "mcsl.system.info.get" => ok_json(
             id,
             json!({

@@ -7,5 +7,6 @@ pub mod events;
 pub mod file_session;
 pub mod scheduler;
 pub mod server;
+pub mod services;
 
 pub use mcsl_core::PROTOCOL_VERSION;
