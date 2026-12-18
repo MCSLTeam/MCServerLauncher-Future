@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -39,6 +39,17 @@ const FOOTER_ITEMS: Array<{ to: string; labelKey: TranslationKey; icon: typeof S
   { to: "/help", labelKey: "nav.help", icon: HelpCircle },
 ];
 
+const MOBILE_PRIMARY_ITEMS: Array<{
+  to: string;
+  labelKey: TranslationKey;
+  icon: typeof Home;
+  end?: boolean;
+}> = [
+  { to: "/", labelKey: "nav.home", icon: Home, end: true },
+  { to: "/instances", labelKey: "nav.instances", icon: Server },
+  { to: "/daemons", labelKey: "nav.daemons", icon: Workflow },
+];
+
 const ROUTE_TITLES: Record<string, TranslationKey> = {
   "/": "home.title",
   "/instances": "instances.title",
@@ -58,6 +69,23 @@ export function AppShell() {
   const { locale, dark, sidebarCollapsed, toggleLocale, toggleDark, toggleSidebar, t } =
     useUiStore();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const isDetailPage = location.pathname.startsWith("/instances/");
+
+  useEffect(() => {
+    setMobileNavExpanded(true);
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [location.pathname]);
+
+  function handleMainScroll() {
+    const el = mainRef.current;
+    if (!el) return;
+    setMobileNavExpanded(el.scrollTop <= 16);
+  }
 
   function isPathActive(to: string, end?: boolean) {
     if (end) return location.pathname === to;
@@ -76,15 +104,6 @@ export function AppShell() {
       {/* Mobile top bar */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-3 md:hidden">
         <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            isIconOnly
-            onClick={() => setMobileOpen(true)}
-            title={t("nav.expand")}
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
           <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
           <span className="text-sm font-bold tracking-tight">MCSL</span>
         </div>
@@ -286,7 +305,11 @@ export function AppShell() {
         </div>
       </motion.aside>
 
-      <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+      <main
+        ref={mainRef}
+        onScroll={handleMainScroll}
+        className={`flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 ${isDetailPage ? "" : "pb-24 md:pb-6 lg:pb-8"}`}
+      >
         <div className="mx-auto max-w-6xl space-y-5">
           {staticTitleKey && (
             <h1 className="truncate text-2xl font-bold tracking-tight">{t(staticTitleKey)}</h1>
@@ -302,6 +325,61 @@ export function AppShell() {
           </motion.div>
         </div>
       </main>
+
+      {/* Mobile MD Expressive-style floating pill navigation (collapses left on scroll) */}
+      {!isDetailPage && (
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-30 flex justify-start md:hidden">
+          <motion.nav
+            layout
+            initial={false}
+            transition={{ duration: 0.34, ease: WINUI_EASE }}
+            className={`pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-lg ${
+              mobileNavExpanded ? "w-full justify-between" : "w-auto"
+            }`}
+          >
+            {mobileNavExpanded ? (
+              <>
+                {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
+                  const active = isPathActive(to, end);
+                  return (
+                    <Button
+                      key={to}
+                      size="sm"
+                      variant={active ? "primary" : "ghost"}
+                      onClick={() => handleNavigate(to)}
+                      className="flex-1 rounded-full"
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate text-xs">{t(labelKey)}</span>
+                    </Button>
+                  );
+                })}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isIconOnly
+                  onClick={() => setMobileOpen(true)}
+                  title={t("nav.expand")}
+                  className="rounded-full"
+                >
+                  <Menu className="h-4 w-4" />
+                </Button>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                isIconOnly
+                onClick={() => setMobileNavExpanded(true)}
+                title={t("nav.expand")}
+                className="rounded-full"
+              >
+                <Menu className="h-4 w-4" />
+              </Button>
+            )}
+          </motion.nav>
+        </div>
+      )}
     </div>
   );
 }
