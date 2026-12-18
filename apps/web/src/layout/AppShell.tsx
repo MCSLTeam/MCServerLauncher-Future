@@ -336,7 +336,7 @@ export function AppShell() {
                           <motion.span
                             layoutId="mobile-nav-active-pill"
                             transition={{ duration: 0.3, ease: WINUI_EASE }}
-                            className="pointer-events-none absolute inset-0 rounded-full bg-[#22E8B5]/80 backdrop-blur-md"
+                            className="pointer-events-none absolute inset-0 rounded-full bg-[#22E8B5]/45 ring-1 ring-[#22E8B5]/40 backdrop-blur-md dark:bg-[#22E8B5]/30"
                           />
                         )}
                         <Button
@@ -344,7 +344,9 @@ export function AppShell() {
                           variant="ghost"
                           onClick={() => handleNavigate(to)}
                           className={`relative z-10 flex-1 rounded-full ${
-                            active ? "font-semibold text-[#052e23]" : ""
+                            active
+                              ? "font-semibold text-[#052e23] hover:bg-transparent dark:text-[#d1fae5]"
+                              : ""
                           }`}
                         >
                           <Icon className="h-4 w-4 shrink-0" />
@@ -360,7 +362,9 @@ export function AppShell() {
                     onClick={() => setMobileOpen((v) => !v)}
                     title={t("nav.expand")}
                     className={`rounded-full ${
-                      mobileOpen ? "bg-[#22E8B5]/80 text-[#052e23] backdrop-blur-md" : ""
+                      mobileOpen
+                        ? "bg-[#22E8B5]/45 text-[#052e23] ring-1 ring-[#22E8B5]/40 backdrop-blur-md hover:bg-[#22E8B5]/55 dark:bg-[#22E8B5]/30 dark:text-[#d1fae5]"
+                        : ""
                     }`}
                   >
                     {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
