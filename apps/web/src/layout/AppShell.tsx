@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Blocks,
   Download,
@@ -20,7 +21,7 @@ import {
 
 import { LOCALE_LABELS, type TranslationKey } from "@mcslteam/mcsl-locales";
 import { PROTOCOL_VERSION } from "@mcslteam/mcsl-protocol-ts";
-import { Button } from "@mcslteam/mcsl-ui-kit";
+import { Button, Card } from "@mcslteam/mcsl-ui-kit";
 
 import { useMfpStore } from "../stores/mfpStore.ts";
 import { useUiStore } from "../stores/uiStore.ts";
@@ -42,16 +43,23 @@ const FOOTER_ITEMS: Array<{ to: string; labelKey: TranslationKey; icon: typeof S
 
 export function AppShell() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { locale, dark, sidebarCollapsed, toggleLocale, toggleDark, toggleSidebar, t } =
     useUiStore();
   const { connState, refreshInstances, disconnect } = useMfpStore();
 
+  function isPathActive(to: string, end?: boolean) {
+    if (end) return location.pathname === to;
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
-      <aside
-        className={`flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] ${
-          sidebarCollapsed ? "w-[68px]" : "w-[240px]"
-        }`}
+      <motion.aside
+        initial={false}
+        animate={{ width: sidebarCollapsed ? 68 : 240 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        className="flex shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)]"
       >
         <div className="flex h-16 items-center gap-3 border-b border-[var(--border)] px-4">
           <img src="/logo.svg" alt="MCSL Future" className="h-8 w-8 shrink-0" />
@@ -67,49 +75,42 @@ export function AppShell() {
           )}
         </div>
 
-        <nav className="flex-1 space-y-1 p-2">
-          {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              title={sidebarCollapsed ? t(labelKey) : undefined}
-              className={({ isActive }) =>
-                `flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
-                  sidebarCollapsed ? "justify-center px-0" : ""
-                } ${
-                  isActive
-                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                    : "text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]"
-                }`
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
-            </NavLink>
-          ))}
+        <nav className="flex flex-1 flex-col gap-1 p-2">
+          {NAV_ITEMS.map(({ to, labelKey, icon: Icon, end }) => {
+            const active = isPathActive(to, end);
+            return (
+              <Button
+                key={to}
+                variant={active ? "primary" : "ghost"}
+                isIconOnly={sidebarCollapsed}
+                title={sidebarCollapsed ? t(labelKey) : undefined}
+                onClick={() => navigate(to)}
+                className={sidebarCollapsed ? "w-full" : "w-full justify-start"}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
+              </Button>
+            );
+          })}
         </nav>
 
-        <div className="space-y-1 border-t border-[var(--border)] p-2">
-          {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              title={sidebarCollapsed ? t(labelKey) : undefined}
-              className={({ isActive }) =>
-                `flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${
-                  sidebarCollapsed ? "justify-center px-0" : ""
-                } ${
-                  isActive
-                    ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                    : "text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)]"
-                }`
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
-            </NavLink>
-          ))}
+        <div className="flex flex-col gap-1 border-t border-[var(--border)] p-2">
+          {FOOTER_ITEMS.map(({ to, labelKey, icon: Icon }) => {
+            const active = isPathActive(to);
+            return (
+              <Button
+                key={to}
+                variant={active ? "primary" : "ghost"}
+                isIconOnly={sidebarCollapsed}
+                title={sidebarCollapsed ? t(labelKey) : undefined}
+                onClick={() => navigate(to)}
+                className={sidebarCollapsed ? "w-full" : "w-full justify-start"}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{t(labelKey)}</span>}
+              </Button>
+            );
+          })}
 
           <div
             className={`flex items-center gap-1 pt-1 ${
@@ -131,12 +132,7 @@ export function AppShell() {
             </Button>
             {!sidebarCollapsed && (
               <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={toggleLocale}
-                  className="px-2.5 text-xs"
-                >
+                <Button variant="ghost" size="sm" onClick={toggleLocale}>
                   <Languages className="h-3.5 w-3.5 shrink-0" />
                   <span>{LOCALE_LABELS[locale]}</span>
                 </Button>
@@ -153,11 +149,11 @@ export function AppShell() {
             )}
           </div>
         </div>
-      </aside>
+      </motion.aside>
 
       <main className="flex-1 overflow-y-auto p-6 lg:p-8">
         <div className="mx-auto max-w-6xl space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3">
+          <Card className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-3">
             <div className="flex items-center gap-2 text-sm font-medium">
               {connState === "connected" ? (
                 <>
@@ -196,9 +192,19 @@ export function AppShell() {
                 </Button>
               )}
             </div>
-          </div>
+          </Card>
 
-          <Outlet />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <Outlet />
+            </motion.div>
+          </AnimatePresence>
         </div>
       </main>
     </div>
