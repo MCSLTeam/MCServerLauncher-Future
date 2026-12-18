@@ -359,26 +359,10 @@ export function AppShell() {
         transition={{ duration: 0.28, ease: WINUI_EASE }}
         className="hidden shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex"
       >
-        <div className="relative flex h-14 shrink-0 items-center border-b border-[var(--border)] px-2">
-          <button
-            type="button"
-            onClick={sidebarCollapsed ? toggleSidebar : undefined}
-            title={sidebarCollapsed ? t("nav.expand") : undefined}
-            className={`group flex h-10 shrink-0 items-center gap-2 overflow-hidden rounded-full pl-1.5 pr-1.5 outline-none ${
-              sidebarCollapsed ? "w-10 cursor-pointer justify-center pl-0 pr-0" : "cursor-default"
-            }`}
-          >
-            <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
-              <img
-                src="/logo.svg"
-                alt="MCSL"
-                className={`h-7 w-7 shrink-0 transition-opacity duration-200 ${
-                  sidebarCollapsed ? "group-hover:opacity-0" : ""
-                }`}
-              />
-              {sidebarCollapsed && (
-                <PanelLeftOpen className="absolute h-4 w-4 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-              )}
+        <div className="shrink-0 border-b border-[var(--border)] px-2">
+          <div className="relative flex h-14 items-center">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center">
+              <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
             </div>
             <motion.span
               initial={false}
@@ -391,25 +375,45 @@ export function AppShell() {
             >
               MCSL
             </motion.span>
-          </button>
+            <motion.div
+              initial={false}
+              animate={{
+                opacity: sidebarCollapsed ? 0 : 1,
+                scale: sidebarCollapsed ? 0.85 : 1,
+              }}
+              transition={{ duration: 0.2, ease: WINUI_EASE }}
+              className={`absolute right-0 ${sidebarCollapsed ? "pointer-events-none" : ""}`}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                onClick={toggleSidebar}
+                title={t("nav.collapse")}
+                className="h-10 w-10 min-w-10"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </Button>
+            </motion.div>
+          </div>
           <motion.div
             initial={false}
             animate={{
-              opacity: sidebarCollapsed ? 0 : 1,
-              scale: sidebarCollapsed ? 0.85 : 1,
+              height: sidebarCollapsed ? 44 : 0,
+              opacity: sidebarCollapsed ? 1 : 0,
             }}
-            transition={{ duration: 0.2, ease: WINUI_EASE }}
-            className={`absolute right-2 ${sidebarCollapsed ? "pointer-events-none" : ""}`}
+            transition={{ duration: 0.24, ease: WINUI_EASE }}
+            className="flex items-start justify-center overflow-hidden"
           >
             <Button
               variant="ghost"
               size="sm"
               isIconOnly
               onClick={toggleSidebar}
-              title={t("nav.collapse")}
-              className="h-10 w-10 min-w-10"
+              title={t("nav.expand")}
+              className={`h-9 w-9 min-w-9 ${sidebarCollapsed ? "" : "pointer-events-none"}`}
             >
-              <PanelLeftClose className="h-4 w-4" />
+              <PanelLeftOpen className="h-4 w-4" />
             </Button>
           </motion.div>
         </div>
