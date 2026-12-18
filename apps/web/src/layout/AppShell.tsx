@@ -359,48 +359,45 @@ export function AppShell() {
         transition={{ duration: 0.28, ease: WINUI_EASE }}
         className="hidden shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex"
       >
-        <div
-          className={`flex shrink-0 items-center border-b border-[var(--border)] ${
-            sidebarCollapsed ? "flex-col gap-2 px-1.5 py-2.5" : "h-14 justify-between gap-2 px-3"
-          }`}
-        >
-          {!sidebarCollapsed ? (
-            <>
-              <div className="flex min-w-0 items-center gap-2.5">
-                <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
-                <motion.span
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.26, ease: WINUI_EASE }}
-                  className="truncate text-base font-bold tracking-tight"
-                >
-                  MCSL
-                </motion.span>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                onClick={toggleSidebar}
-                title={t("nav.collapse")}
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                onClick={toggleSidebar}
-                title={t("nav.expand")}
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </Button>
-              <img src="/logo.svg" alt="MCSL" className="h-7 w-7 shrink-0" />
-            </>
-          )}
+        <div className="relative flex h-14 shrink-0 items-center border-b border-[var(--border)] px-2">
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden pl-1.5">
+            <motion.img
+              src="/logo.svg"
+              alt="MCSL"
+              initial={false}
+              animate={{
+                opacity: sidebarCollapsed ? 0 : 1,
+                scale: sidebarCollapsed ? 0.8 : 1,
+              }}
+              transition={{ duration: 0.22, ease: WINUI_EASE }}
+              className="h-7 w-7 shrink-0"
+            />
+            <motion.span
+              initial={false}
+              animate={{
+                opacity: sidebarCollapsed ? 0 : 1,
+                x: sidebarCollapsed ? -8 : 0,
+              }}
+              transition={{ duration: 0.22, ease: WINUI_EASE }}
+              className="pointer-events-none truncate whitespace-nowrap text-base font-bold tracking-tight"
+            >
+              MCSL
+            </motion.span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? t("nav.expand") : t("nav.collapse")}
+            className="absolute right-2 h-10 w-10 min-w-10"
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </Button>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 p-2">
