@@ -83,13 +83,18 @@ export function AppShell() {
   const [mobileNavExpanded, setMobileNavExpanded] = useState(true);
   const [isDraggingPill, setIsDraggingPill] = useState(false);
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
+  const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
+  const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
   const [groupWidth, setGroupWidth] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pillGroupRef = useRef<HTMLDivElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLDivElement>(null);
 
   const isDetailPage = location.pathname.startsWith("/instances/");
+  const isMoreRouteActive = MOBILE_MORE_ITEMS.some((item) => isPathActive(item.to));
 
   useEffect(() => {
     setMobileNavExpanded(true);
@@ -136,51 +141,126 @@ export function AppShell() {
   const activePrimaryIndex = MOBILE_PRIMARY_ITEMS.findIndex((item) =>
     isPathActive(item.to, item.end),
   );
+  const activeSlotIndex = isMoreRouteActive || mobileOpen ? 3 : activePrimaryIndex;
 
-  function getClampedPillX(clientX: number) {
+  function getSlotInfo(clientX: number) {
     const rect = pillGroupRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return { x: 0, width: 0, idx: 0 };
-    const pillW = rect.width / MOBILE_PRIMARY_ITEMS.length;
-    const rawLeft = clientX - rect.left - pillW / 2;
-    const clampedLeft = Math.max(0, Math.min(rect.width - pillW, rawLeft));
-    const idx = Math.max(
+    const moreRect = moreBtnRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return { x: 0, width: 0, slot: 0 };
+
+    const moreW = moreRect?.width ?? 40;
+    const primaryTotalW = rect.width - moreW;
+    const primaryItemW = primaryTotalW / MOBILE_PRIMARY_ITEMS.length;
+    const relX = clientX - rect.left;
+
+    if (relX >= primaryTotalW) {
+      return { x: primaryTotalW, width: moreW, slot: 3 };
+    }
+
+    const clampedIdx = Math.max(
       0,
-      Math.min(
-        MOBILE_PRIMARY_ITEMS.length - 1,
-        Math.floor(((clientX - rect.left) / rect.width) * MOBILE_PRIMARY_ITEMS.length),
-      ),
+      Math.min(MOBILE_PRIMARY_ITEMS.length - 1, Math.floor(relX / primaryItemW)),
     );
-    return { x: clampedLeft, width: rect.width, idx };
+    const rawLeft = relX - primaryItemW / 2;
+    const clampedLeft = Math.max(0, Math.min(rect.width - primaryItemW, rawLeft));
+    return { x: clampedLeft, width: primaryItemW, slot: clampedIdx };
+  }
+
+  function getMoreIndexFromClientY(clientX: number, clientY: number) {
+    const menuEl = moreMenuRef.current;
+    if (!menuEl) return null;
+    const rect = menuEl.getBoundingClientRect();
+    if (clientY < rect.top - 12 || clientY > rect.bottom + 8) return null;
+    if (clientX < rect.left - 24 || clientX > rect.right + 24) return null;
+    const ratio = (clientY - rect.top) / rect.height;
+    const idx = Math.floor(ratio * MOBILE_MORE_ITEMS.length);
+    return Math.max(0, Math.min(MOBILE_MORE_ITEMS.length - 1, idx));
+  }
+
+  function getSlotRestStyle(slot: number) {
+    const rect = pillGroupRef.current?.getBoundingClientRect();
+    const moreRect = moreBtnRef.current?.getBoundingClientRect();
+    const totalW = rect?.width ?? groupWidth;
+    if (slot === 3) {
+      const moreW = moreRect?.width ?? 40;
+      return { x: Math.max(0, totalW - moreW), width: moreW };
+    }
+    const moreW = moreRect?.width ?? 40;
+    const primaryItemW = (totalW - moreW) / MOBILE_PRIMARY_ITEMS.length;
+    return { x: Math.max(0, slot) * primaryItemW, width: primaryItemW };
   }
 
   function handlePillPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (!mobileNavExpanded) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const { x, width } = getClampedPillX(e.clientX);
-    setGroupWidth(width);
+    const info = getSlotInfo(e.clientX);
+    const totalW = pillGroupRef.current?.getBoundingClientRect().width ?? 0;
+    setGroupWidth(totalW);
     setIsDraggingPill(true);
-    setDragCenterX(x);
+    setDragCenterX(info.x);
+    setDragSlotIndex(info.slot);
+    setDragMoreIndex(null);
+    if (info.slot === 3) {
+      setMobileOpen(true);
+    }
   }
 
   function handlePillPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!isDraggingPill) return;
-    const { x, width } = getClampedPillX(e.clientX);
-    setGroupWidth(width);
-    setDragCenterX(x);
+    const info = getSlotInfo(e.clientX);
+    const totalW = pillGroupRef.current?.getBoundingClientRect().width ?? 0;
+    setGroupWidth(totalW);
+
+    const hoveredMore = mobileOpen ? getMoreIndexFromClientY(e.clientX, e.clientY) : null;
+    setDragMoreIndex(hoveredMore);
+
+    if (hoveredMore !== null) {
+      setDragSlotIndex(3);
+      const rest = getSlotRestStyle(3);
+      setDragCenterX(rest.x);
+      return;
+    }
+
+    setDragSlotIndex(info.slot);
+    setDragCenterX(info.x);
+
+    if (info.slot === 3 && !mobileOpen) {
+      setMobileOpen(true);
+    }
   }
 
   function handlePillPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     if (!isDraggingPill) return;
-    const { idx } = getClampedPillX(e.clientX);
+    const info = getSlotInfo(e.clientX);
+    const releasedMore = mobileOpen ? getMoreIndexFromClientY(e.clientX, e.clientY) : null;
+
     setIsDraggingPill(false);
     setDragCenterX(null);
-    const target = MOBILE_PRIMARY_ITEMS[idx];
+    setDragSlotIndex(null);
+    setDragMoreIndex(null);
+
+    if (releasedMore !== null) {
+      const moreTarget = MOBILE_MORE_ITEMS[releasedMore];
+      if (moreTarget) handleNavigate(moreTarget.to);
+      return;
+    }
+
+    if (info.slot === 3) {
+      // Keep the upward menu open if user tapped/landed on More
+      setMobileOpen(true);
+      return;
+    }
+
+    setMobileOpen(false);
+    const target = MOBILE_PRIMARY_ITEMS[info.slot];
     if (target) handleNavigate(target.to);
   }
 
   function handlePillPointerCancel() {
     setIsDraggingPill(false);
     setDragCenterX(null);
+    setDragSlotIndex(null);
+    setDragMoreIndex(null);
   }
 
   function isPathActive(to: string, end?: boolean) {
@@ -376,29 +456,49 @@ export function AppShell() {
           <AnimatePresence>
             {mobileOpen && (
               <motion.div
+                ref={moreMenuRef}
                 key="mobile-more-menu"
-                initial={{ opacity: 0, y: 12, scale: 0.94 }}
+                initial={{ opacity: 0, y: 14, scale: 0.92 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                transition={{ duration: 0.24, ease: WINUI_EASE }}
+                exit={{ opacity: 0, y: 10, scale: 0.94 }}
+                transition={{ type: "spring", stiffness: 420, damping: 30 }}
                 style={{
                   transformOrigin: "bottom right",
                   backgroundColor: "color-mix(in srgb, var(--surface) 48%, transparent)",
                 }}
                 className="pointer-events-auto flex w-48 flex-col gap-1 rounded-2xl border border-[var(--border)] p-2 shadow-xl backdrop-blur-md backdrop-saturate-150"
               >
-                {MOBILE_MORE_ITEMS.map(({ to, labelKey, icon: Icon }) => (
-                  <Button
-                    key={to}
-                    size="sm"
-                    variant={isPathActive(to) ? "primary" : "ghost"}
-                    onClick={() => handleNavigate(to)}
-                    className="w-full justify-start rounded-xl"
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{t(labelKey)}</span>
-                  </Button>
-                ))}
+                {MOBILE_MORE_ITEMS.map(({ to, labelKey, icon: Icon }, idx) => {
+                  const isHighlighted =
+                    dragMoreIndex !== null ? dragMoreIndex === idx : isPathActive(to);
+                  return (
+                    <div key={to} className="relative flex">
+                      {isHighlighted && (
+                        <motion.span
+                          layoutId="mobile-more-highlight"
+                          transition={{ type: "spring", stiffness: 440, damping: 32 }}
+                          style={{
+                            backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
+                          }}
+                          className="pointer-events-none absolute inset-0 rounded-xl backdrop-blur-md"
+                        />
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleNavigate(to)}
+                        className={`relative z-10 w-full justify-start rounded-xl ${
+                          isHighlighted
+                            ? "font-semibold text-[var(--accent-foreground)] hover:bg-transparent"
+                            : ""
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{t(labelKey)}</span>
+                      </Button>
+                    </div>
+                  );
+                })}
               </motion.div>
             )}
           </AnimatePresence>
@@ -407,8 +507,8 @@ export function AppShell() {
             <motion.nav
               layout
               initial={false}
-              animate={{ scale: isDraggingPill ? 1.04 : 1 }}
-              whileTap={{ scale: 1.03 }}
+              animate={{ scale: isDraggingPill ? 1.03 : 1 }}
+              whileTap={{ scale: 1.02 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               style={{
                 backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
@@ -418,89 +518,83 @@ export function AppShell() {
               }`}
             >
               {mobileNavExpanded ? (
-                <>
-                  <div
-                    ref={pillGroupRef}
-                    onPointerDown={handlePillPointerDown}
-                    onPointerMove={handlePillPointerMove}
-                    onPointerUp={handlePillPointerUp}
-                    onPointerCancel={handlePillPointerCancel}
-                    className="relative flex flex-1 touch-none select-none items-center gap-1"
-                  >
-                    {(activePrimaryIndex >= 0 || isDraggingPill) && (
-                      <motion.span
-                        initial={false}
-                        animate={{
-                          x:
-                            isDraggingPill && dragCenterX !== null
-                              ? dragCenterX
-                              : `${Math.max(0, activePrimaryIndex) * 100}%`,
-                          scaleX: isDraggingPill ? 1.12 : 1,
-                          scaleY: isDraggingPill ? 1.24 : 1,
-                        }}
-                        transition={
-                          isDraggingPill
-                            ? {
-                                x: { duration: 0 },
-                                scaleX: { type: "spring", stiffness: 450, damping: 26 },
-                                scaleY: { type: "spring", stiffness: 450, damping: 26 },
-                              }
-                            : { type: "spring", stiffness: 420, damping: 32 }
-                        }
-                        style={{
-                          width: `${100 / MOBILE_PRIMARY_ITEMS.length}%`,
-                          backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
-                        }}
-                        className={`pointer-events-none absolute inset-y-0 left-0 rounded-full backdrop-blur-md ${
-                          isDraggingPill ? "shadow-[0_6px_22px_rgba(34,232,181,0.4)]" : ""
-                        }`}
-                      />
-                    )}
-                    {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }, idx) => {
-                      const highlighted =
-                        isDraggingPill && dragCenterX !== null && groupWidth > 0
-                          ? Math.round(dragCenterX / (groupWidth / MOBILE_PRIMARY_ITEMS.length)) ===
-                            idx
-                          : isPathActive(to, end);
-                      return (
-                        <div key={to} className="relative flex flex-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className={`pointer-events-none relative z-10 flex-1 rounded-full ${
-                              highlighted ? "font-semibold text-[var(--accent-foreground)]" : ""
-                            }`}
-                          >
-                            <Icon className="h-4 w-4 shrink-0" />
-                            <span className="truncate text-xs">{t(labelKey)}</span>
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="relative flex">
-                    {mobileOpen && (
-                      <span
-                        style={{
-                          backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
-                        }}
-                        className="pointer-events-none absolute inset-0 rounded-full backdrop-blur-md"
-                      />
-                    )}
+                <div
+                  ref={pillGroupRef}
+                  onPointerDown={handlePillPointerDown}
+                  onPointerMove={handlePillPointerMove}
+                  onPointerUp={handlePillPointerUp}
+                  onPointerCancel={handlePillPointerCancel}
+                  className="relative flex flex-1 touch-none select-none items-center gap-1"
+                >
+                  {(activeSlotIndex >= 0 || isDraggingPill) && (
+                    <motion.span
+                      initial={false}
+                      animate={{
+                        x:
+                          isDraggingPill && dragCenterX !== null
+                            ? dragCenterX
+                            : getSlotRestStyle(activeSlotIndex).x,
+                        width:
+                          isDraggingPill && dragSlotIndex !== null
+                            ? getSlotRestStyle(dragSlotIndex).width
+                            : getSlotRestStyle(activeSlotIndex).width || "25%",
+                        scaleX: isDraggingPill ? 1.1 : 1,
+                        scaleY: isDraggingPill ? 1.24 : 1,
+                      }}
+                      transition={
+                        isDraggingPill
+                          ? {
+                              x: { duration: 0 },
+                              width: { type: "spring", stiffness: 420, damping: 30 },
+                              scaleX: { type: "spring", stiffness: 450, damping: 26 },
+                              scaleY: { type: "spring", stiffness: 450, damping: 26 },
+                            }
+                          : { type: "spring", stiffness: 420, damping: 32 }
+                      }
+                      style={{
+                        backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
+                      }}
+                      className={`pointer-events-none absolute inset-y-0 left-0 rounded-full backdrop-blur-md ${
+                        isDraggingPill ? "shadow-[0_6px_22px_rgba(34,232,181,0.4)]" : ""
+                      }`}
+                    />
+                  )}
+                  {MOBILE_PRIMARY_ITEMS.map(({ to, labelKey, icon: Icon, end }, idx) => {
+                    const highlighted =
+                      isDraggingPill && dragSlotIndex !== null
+                        ? dragSlotIndex === idx
+                        : activeSlotIndex === idx;
+                    return (
+                      <div key={to} className="relative flex flex-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className={`pointer-events-none relative z-10 flex-1 rounded-full ${
+                            highlighted ? "font-semibold text-[var(--accent-foreground)]" : ""
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate text-xs">{t(labelKey)}</span>
+                        </Button>
+                      </div>
+                    );
+                  })}
+                  <div ref={moreBtnRef} className="relative flex shrink-0">
                     <Button
                       size="sm"
                       variant="ghost"
                       isIconOnly
-                      onClick={() => setMobileOpen((v) => !v)}
                       title={t("nav.expand")}
-                      className={`relative z-10 rounded-full ${
-                        mobileOpen ? "text-[var(--accent-foreground)] hover:bg-transparent" : ""
+                      className={`pointer-events-none relative z-10 rounded-full ${
+                        (isDraggingPill ? dragSlotIndex === 3 : activeSlotIndex === 3)
+                          ? "text-[var(--accent-foreground)]"
+                          : ""
                       }`}
                     >
                       {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
                     </Button>
                   </div>
-                </>
+                </div>
               ) : (
                 <Button
                   size="sm"
