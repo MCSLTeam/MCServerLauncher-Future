@@ -85,9 +85,11 @@ export function AppShell() {
   const [dragCenterX, setDragCenterX] = useState<number | null>(null);
   const [dragSlotIndex, setDragSlotIndex] = useState<number | null>(null);
   const [dragMoreIndex, setDragMoreIndex] = useState<number | null>(null);
+  const [pillPulseKey, setPillPulseKey] = useState(0);
   const [slotRects, setSlotRects] = useState<Array<{ left: number; width: number }>>([]);
   const mainRef = useRef<HTMLElement>(null);
   const lastScrollTopRef = useRef(0);
+  const pointerStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const pillGroupRef = useRef<HTMLDivElement>(null);
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -197,21 +199,22 @@ export function AppShell() {
     if (!mobileNavExpanded) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     measureSlots();
-    const info = getSlotInfo(e.clientX);
-    setIsDraggingPill(true);
-    setDragCenterX(info.x);
-    setDragSlotIndex(info.slot);
+    pointerStartRef.current = { x: e.clientX, y: e.clientY, moved: false };
     setDragMoreIndex(null);
-    if (info.slot === 3) {
-      setMobileOpen(true);
-    }
   }
 
   function handlePillPointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!isDraggingPill) return;
-    const info = getSlotInfo(e.clientX);
+    const start = pointerStartRef.current;
+    if (!start) return;
 
+    const dx = Math.abs(e.clientX - start.x);
+    const dy = Math.abs(e.clientY - start.y);
+    if (!start.moved && dx < 6 && dy < 6) return;
+    start.moved = true;
+
+    const info = getSlotInfo(e.clientX);
     const hoveredMore = mobileOpen ? getMoreIndexFromClientY(e.clientX, e.clientY) : null;
+    setIsDraggingPill(true);
     setDragMoreIndex(hoveredMore);
 
     if (hoveredMore !== null) {
@@ -230,9 +233,13 @@ export function AppShell() {
   }
 
   function handlePillPointerUp(e: React.PointerEvent<HTMLDivElement>) {
-    if (!isDraggingPill) return;
+    const start = pointerStartRef.current;
+    pointerStartRef.current = null;
+    if (!start) return;
+
     const info = getSlotInfo(e.clientX);
     const releasedMore = mobileOpen ? getMoreIndexFromClientY(e.clientX, e.clientY) : null;
+    const wasDrag = start.moved;
 
     setIsDraggingPill(false);
     setDragCenterX(null);
@@ -246,17 +253,25 @@ export function AppShell() {
     }
 
     if (info.slot === 3) {
-      // Keep the upward menu open if user tapped/landed on More
-      setMobileOpen(true);
+      if (!wasDrag) {
+        setMobileOpen((v) => !v);
+        setPillPulseKey((k) => k + 1);
+      } else {
+        setMobileOpen(true);
+      }
       return;
     }
 
+    if (!wasDrag && info.slot !== activeSlotIndex) {
+      setPillPulseKey((k) => k + 1);
+    }
     setMobileOpen(false);
     const target = MOBILE_PRIMARY_ITEMS[info.slot];
     if (target) handleNavigate(target.to);
   }
 
   function handlePillPointerCancel() {
+    pointerStartRef.current = null;
     setIsDraggingPill(false);
     setDragCenterX(null);
     setDragSlotIndex(null);
@@ -505,10 +520,9 @@ export function AppShell() {
 
           <div className="flex w-full justify-start">
             <motion.nav
-              layout
               initial={false}
               animate={{ scale: isDraggingPill ? 1.02 : 1 }}
-              transition={{ duration: 0.24, ease: WINUI_EASE }}
+              transition={{ duration: 0.22, ease: WINUI_EASE }}
               style={{
                 backgroundColor: "color-mix(in srgb, var(--surface) 45%, transparent)",
               }}
@@ -529,27 +543,43 @@ export function AppShell() {
                     (slotRects[Math.max(0, activeSlotIndex)]?.width ?? 0) > 0 && (
                     <motion.span
                       initial={false}
-                      animate={{
-                        x:
-                          isDraggingPill && dragCenterX !== null
-                            ? dragCenterX
-                            : getSlotRestStyle(activeSlotIndex).x,
-                        width:
-                          isDraggingPill && dragSlotIndex !== null
-                            ? getSlotRestStyle(dragSlotIndex).width
-                            : getSlotRestStyle(activeSlotIndex).width,
-                        scaleX: isDraggingPill ? 1.14 : 1,
-                        scaleY: isDraggingPill ? 1.32 : 1,
-                      }}
+                      animate={
+                        isDraggingPill
+                          ? {
+                              x: dragCenterX ?? getSlotRestStyle(activeSlotIndex).x,
+                              width: getSlotRestStyle(dragSlotIndex ?? activeSlotIndex).width,
+                              scaleX: 1.14,
+                              scaleY: 1.32,
+                            }
+                          : {
+                              x: getSlotRestStyle(activeSlotIndex).x,
+                              width: getSlotRestStyle(activeSlotIndex).width,
+                              scaleX: pillPulseKey > 0 ? [1, 1.12, 1] : 1,
+                              scaleY: pillPulseKey > 0 ? [1, 1.24, 1] : 1,
+                            }
+                      }
                       transition={
                         isDraggingPill
                           ? {
                               x: { duration: 0 },
-                              width: { duration: 0.2, ease: WINUI_EASE },
-                              scaleX: { duration: 0.2, ease: WINUI_EASE },
-                              scaleY: { duration: 0.2, ease: WINUI_EASE },
+                              width: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                              scaleX: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
+                              scaleY: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
                             }
-                          : { duration: 0.28, ease: WINUI_EASE }
+                          : {
+                              x: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
+                              width: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
+                              scaleX: {
+                                duration: 0.38,
+                                times: [0, 0.32, 1],
+                                ease: "easeInOut",
+                              },
+                              scaleY: {
+                                duration: 0.38,
+                                times: [0, 0.32, 1],
+                                ease: "easeInOut",
+                              },
+                            }
                       }
                       style={{
                         backgroundColor: "color-mix(in srgb, var(--accent) 72%, transparent)",
