@@ -1,5 +1,7 @@
 //! MFP v2 JSON-RPC 2.0 dispatcher backed by `mcsl-core` repositories.
 
+use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -7,14 +9,18 @@ use mcsl_core::domain::InstanceRecord;
 use mcsl_core::repository::{
     InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository, RepositoryError,
 };
+use mcsl_core::scoped_fs::{ScopedFs, ScopedFsError};
 use mcsl_protocol::PROTOCOL_VERSION;
 use mcsl_protocol::catalog::{discover_document, find_rpc_method};
+use mcsl_protocol::event::{EventKind, WireField};
 use mcsl_protocol::rpc::{
     DaemonErrorKind, JsonRpcErrorData, RequestId, RpcErrorObject, RpcErrorResponse, RpcRequest,
     RpcSuccess, daemon_error_code, error_code,
 };
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+
+use crate::events::{EventHub, parse_cursor};
 
 /// Current Unix timestamp in milliseconds.
 pub fn now_ms() -> i64 {
@@ -29,6 +35,8 @@ pub struct DaemonState {
     pub node_id: Uuid,
     pub start_timestamp_ms: i64,
     pub store: Arc<InMemoryStore>,
+    pub events: Arc<EventHub>,
+    pub data_fs: Option<ScopedFs>,
 }
 
 impl Default for DaemonState {
@@ -43,7 +51,14 @@ impl DaemonState {
             node_id: Uuid::new_v4(),
             start_timestamp_ms: now_ms(),
             store: Arc::new(InMemoryStore::new()),
+            events: Arc::new(EventHub::default()),
+            data_fs: None,
         }
+    }
+
+    pub fn with_data_root(mut self, root: impl AsRef<Path>) -> Result<Self, ScopedFsError> {
+        self.data_fs = Some(ScopedFs::new(root)?);
+        Ok(self)
     }
 }
 
@@ -123,6 +138,51 @@ fn map_repo_error(id: RequestId, err: RepositoryError) -> String {
     }
 }
 
+fn map_fs_error(id: RequestId, err: ScopedFsError) -> String {
+    match err {
+        ScopedFsError::PathOutOfBoundary { .. } => error_json(
+            Some(id),
+            error_code::INVALID_PARAMS,
+            err.to_string(),
+            DaemonErrorKind::Permission,
+            daemon_error_code::PATH_OUT_OF_BOUNDARY,
+        ),
+        ScopedFsError::InvalidPath { .. } => error_json(
+            Some(id),
+            error_code::INVALID_PARAMS,
+            err.to_string(),
+            DaemonErrorKind::Validation,
+            "INVALID_PARAMS",
+        ),
+        ScopedFsError::Io(io_err) if io_err.kind() == std::io::ErrorKind::NotFound => error_json(
+            Some(id),
+            error_code::NOT_FOUND,
+            io_err.to_string(),
+            DaemonErrorKind::NotFound,
+            daemon_error_code::RESOURCE_NOT_FOUND,
+        ),
+        ScopedFsError::Io(io_err) => error_json(
+            Some(id),
+            error_code::STORAGE_ERROR,
+            io_err.to_string(),
+            DaemonErrorKind::Storage,
+            daemon_error_code::STORAGE_IO_ERROR,
+        ),
+    }
+}
+
+fn require_fs<'a>(state: &'a DaemonState, id: &RequestId) -> Result<&'a ScopedFs, String> {
+    state.data_fs.as_ref().ok_or_else(|| {
+        error_json(
+            Some(id.clone()),
+            error_code::STORAGE_ERROR,
+            "daemon data root is not configured",
+            DaemonErrorKind::Storage,
+            daemon_error_code::STORAGE_IO_ERROR,
+        )
+    })
+}
+
 /// Dispatch a raw JSON-RPC 2.0 text message against [`DaemonState`].
 pub fn dispatch_text(state: &DaemonState, raw: &str) -> String {
     let req: RpcRequest = match serde_json::from_str(raw) {
@@ -179,6 +239,202 @@ pub fn dispatch_request(state: &DaemonState, req: RpcRequest) -> String {
             }),
         ),
         "mcsl.auth.permissions.get" => ok_json(id, json!({ "permissions": ["*"] })),
+        "mcsl.event.replay" => {
+            let event_kind = params
+                .get("event")
+                .and_then(Value::as_str)
+                .and_then(EventKind::from_method);
+            let after_seq = params
+                .get("after_sequence")
+                .and_then(Value::as_i64)
+                .or_else(|| {
+                    params
+                        .get("after_cursor")
+                        .and_then(Value::as_str)
+                        .and_then(parse_cursor)
+                })
+                .unwrap_or(0);
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(100);
+            let replay = state.events.replay(event_kind, after_seq, limit);
+            ok_json(id, serde_json::to_value(replay).unwrap_or(Value::Null))
+        }
+        "mcsl.directory.list" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = params.get("path").and_then(Value::as_str).unwrap_or(".");
+            let target = match scoped.resolve(rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match fs::read_dir(&target) {
+                Ok(entries) => {
+                    let mut list = Vec::new();
+                    for entry in entries.flatten() {
+                        if let Ok(meta) = entry.metadata() {
+                            list.push(json!({
+                                "name": entry.file_name().to_string_lossy(),
+                                "is_dir": meta.is_dir(),
+                                "size": meta.len(),
+                            }));
+                        }
+                    }
+                    ok_json(id, json!({ "entries": list }))
+                }
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.directory.create" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = match get_string(params, "path") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match fs::create_dir_all(&target) {
+                Ok(()) => ok_json(id, json!({ "created": true, "path": rel })),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.file.info.get" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = match get_string(params, "path") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match fs::metadata(&target) {
+                Ok(meta) => ok_json(
+                    id,
+                    json!({
+                        "path": rel,
+                        "is_dir": meta.is_dir(),
+                        "is_file": meta.is_file(),
+                        "size": meta.len(),
+                    }),
+                ),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.file.read" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = match get_string(params, "path") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match fs::read_to_string(&target) {
+                Ok(content) => ok_json(id, json!({ "path": rel, "content": content })),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.file.write" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let (rel, content) = match (
+                get_string(params, "path"),
+                params.get("content").and_then(Value::as_str),
+            ) {
+                (Ok(p), Some(c)) => (p, c),
+                _ => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        "path and content strings are required",
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            if let Some(parent) = target.parent()
+                && let Err(err) = fs::create_dir_all(parent)
+            {
+                return map_fs_error(id, ScopedFsError::Io(err));
+            }
+            match fs::write(&target, content) {
+                Ok(()) => ok_json(id, json!({ "path": rel, "bytes_written": content.len() })),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
+        "mcsl.file.delete" => {
+            let scoped = match require_fs(state, &id) {
+                Ok(fs) => fs,
+                Err(resp) => return resp,
+            };
+            let rel = match get_string(params, "path") {
+                Ok(p) => p,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let target = match scoped.resolve(&rel) {
+                Ok(p) => p,
+                Err(err) => return map_fs_error(id, err),
+            };
+            match fs::remove_file(&target) {
+                Ok(()) => ok_json(id, json!({ "deleted": true, "path": rel })),
+                Err(err) => map_fs_error(id, ScopedFsError::Io(err)),
+            }
+        }
         "mcsl.instance.catalog.get" => {
             let instances = InstanceRepository::list(state.store.as_ref());
             ok_json(id, json!({ "instances": instances }))
@@ -198,7 +454,20 @@ pub fn dispatch_request(state: &DaemonState, req: RpcRequest) -> String {
             };
             let record = InstanceRecord::new(Uuid::new_v4(), name, now_ms());
             match state.store.insert(record) {
-                Ok(saved) => ok_json(id, json!({ "instance": saved })),
+                Ok(saved) => {
+                    state.events.publish(
+                        EventKind::InstanceCatalogChanged,
+                        now_ms(),
+                        WireField::Missing,
+                        WireField::Present(json!({
+                            "version": saved.version,
+                            "operation": "upsert",
+                            "instance_id": saved.id,
+                            "snapshot": saved,
+                        })),
+                    );
+                    ok_json(id, json!({ "instance": saved }))
+                }
                 Err(err) => map_repo_error(id, err),
             }
         }
@@ -387,5 +656,55 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(removed["result"]["instance_id"], instance_id);
+    }
+
+    #[test]
+    fn handles_scoped_fs_rpcs_and_event_replay() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("mcsl_daemon_fs_{nanos}"));
+        fs::create_dir_all(&root).unwrap();
+
+        let state = DaemonState::new().with_data_root(&root).unwrap();
+
+        let written: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"f1","method":"mcsl.file.write","params":{"path":"server.properties","content":"motd=MCSL"}}"#,
+        ))
+        .unwrap();
+        assert_eq!(written["result"]["bytes_written"], 9);
+
+        let read: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"f2","method":"mcsl.file.read","params":{"path":"server.properties"}}"#,
+        ))
+        .unwrap();
+        assert_eq!(read["result"]["content"], "motd=MCSL");
+
+        let traversal: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"f3","method":"mcsl.file.read","params":{"path":"../etc/passwd"}}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            traversal["error"]["data"]["daemon_error_code"],
+            daemon_error_code::PATH_OUT_OF_BOUNDARY
+        );
+
+        let _ = dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"e1","method":"mcsl.instance.create","params":{"name":"lobby"}}"#,
+        );
+        let replay: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"e2","method":"mcsl.event.replay","params":{"event":"mcsl.event.instance.catalog.changed","after_sequence":0}}"#,
+        ))
+        .unwrap();
+        assert_eq!(replay["result"]["events"].as_array().unwrap().len(), 1);
+        assert_eq!(replay["result"]["gap_detected"], false);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
