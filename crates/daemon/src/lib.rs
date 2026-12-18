@@ -9,5 +9,6 @@ pub mod process;
 pub mod scheduler;
 pub mod server;
 pub mod services;
+pub mod workflows;
 
 pub use mcsl_core::PROTOCOL_VERSION;

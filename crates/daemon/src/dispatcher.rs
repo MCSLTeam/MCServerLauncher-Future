@@ -29,6 +29,7 @@ use crate::services::{
     AuditLog, ExtensionRegistry, HOOK_POINTS, InstanceMetaStore, RuntimeManager,
     SubscriptionLedger, WebhookManager, WebhookRecord,
 };
+use crate::workflows::WorkflowStore;
 
 /// Current Unix timestamp in milliseconds.
 pub fn now_ms() -> i64 {
@@ -94,6 +95,7 @@ pub struct DaemonState {
     pub webhooks: Arc<WebhookManager>,
     pub audit: Arc<AuditLog>,
     pub extensions: Arc<ExtensionRegistry>,
+    pub workflows: Arc<WorkflowStore>,
     pub instance_meta: Arc<InstanceMetaStore>,
     pub subscriptions: Arc<std::sync::Mutex<SubscriptionLedger>>,
     pub require_auth: bool,
@@ -122,6 +124,7 @@ impl DaemonState {
             webhooks: Arc::new(WebhookManager::new()),
             audit: Arc::new(AuditLog::default()),
             extensions: Arc::new(ExtensionRegistry::new()),
+            workflows: Arc::new(WorkflowStore::new()),
             instance_meta: Arc::new(InstanceMetaStore::new()),
             subscriptions: Arc::new(std::sync::Mutex::new(SubscriptionLedger::new())),
             require_auth: false,
@@ -933,6 +936,612 @@ fn dispatch_request_inner(
             }
             let saved = state.extensions.upsert_registry_entry(entry);
             ok_json(id, json!({ "entry": saved }))
+        }
+        "mcsl.download.list" => {
+            ok_json(id, json!({ "downloads": state.workflows.list_downloads() }))
+        }
+        "mcsl.download.create" => {
+            let url = match get_string(params, "url") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let destination =
+                get_string(params, "destination").unwrap_or_else(|_| "downloads".into());
+            let task = state.workflows.create_download(url, destination);
+            ok_json(id, json!({ "download": task }))
+        }
+        "mcsl.download.cancel" => {
+            let tid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.cancel_download(tid) {
+                Some(task) => ok_json(id, json!({ "download": task })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "download task not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.download.retry" => {
+            let tid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.retry_download(tid) {
+                Some(task) => ok_json(id, json!({ "download": task })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "download task not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.provisioning.resolve" => {
+            let source = get_string(params, "source").unwrap_or_else(|_| "fastmirror".into());
+            let version = get_string(params, "version").unwrap_or_else(|_| "latest".into());
+            let plan = state.workflows.resolve_provisioning(source, version);
+            ok_json(id, json!({ "plan": plan }))
+        }
+        "mcsl.provisioning.get" => {
+            let pid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.get_provisioning(pid) {
+                Some(plan) => ok_json(id, json!({ "plan": plan })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "provisioning plan not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.provisioning.execute" => {
+            let pid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.execute_provisioning(pid) {
+                Some(plan) => ok_json(id, json!({ "plan": plan })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "provisioning plan not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.backup.list" => {
+            let instance_id = params
+                .get("instance_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            ok_json(
+                id,
+                json!({ "backups": state.workflows.list_backups(instance_id) }),
+            )
+        }
+        "mcsl.backup.create" => {
+            let instance_id = match get_uuid(params, "instance_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let label = get_string(params, "label").unwrap_or_else(|_| "manual".into());
+            let backup = state.workflows.create_backup(instance_id, label);
+            ok_json(id, json!({ "backup": backup }))
+        }
+        "mcsl.backup.delete" => {
+            let bid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.delete_backup(bid) {
+                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "backup not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.backup.prune" => {
+            let instance_id = params
+                .get("instance_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let keep = params
+                .get("keep_latest")
+                .and_then(Value::as_u64)
+                .unwrap_or(5) as usize;
+            let removed = state.workflows.prune_backups(instance_id, keep);
+            ok_json(id, json!({ "removed": removed }))
+        }
+        "mcsl.backup.restore.plan" => {
+            let bid = match get_uuid(params, "backup_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.plan_restore(bid) {
+                Some(plan) => ok_json(id, json!({ "plan": plan })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "backup not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.backup.restore.confirm" => {
+            let pid = match get_uuid(params, "plan_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let token = match get_string(params, "confirm_token") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.confirm_restore(pid, &token) {
+                Ok(plan) => ok_json(id, json!({ "plan": plan })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Conflict,
+                    "RESTORE_CONFIRM_FAILED",
+                ),
+            }
+        }
+        "mcsl.backup.restore.execute" => {
+            let pid = match get_uuid(params, "plan_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.execute_restore(pid) {
+                Ok(plan) => ok_json(id, json!({ "plan": plan })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Conflict,
+                    "RESTORE_NOT_CONFIRMED",
+                ),
+            }
+        }
+        "mcsl.schedule.list" => {
+            let instance_id = params
+                .get("instance_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            ok_json(
+                id,
+                json!({ "schedules": state.workflows.list_schedules(instance_id) }),
+            )
+        }
+        "mcsl.schedule.get" => {
+            let sid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.get_schedule(sid) {
+                Some(rec) => ok_json(id, json!({ "schedule": rec })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "schedule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.schedule.create" => {
+            let instance_id = params
+                .get("instance_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let name = match get_string(params, "name") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let cron = match get_string(params, "cron") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let action = get_string(params, "action").unwrap_or_else(|_| "backup".into());
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let rec = state
+                .workflows
+                .create_schedule(instance_id, name, cron, action, enabled);
+            ok_json(id, json!({ "schedule": rec }))
+        }
+        "mcsl.schedule.update" => {
+            let sid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let name = get_string(params, "name").ok();
+            let cron = get_string(params, "cron").ok();
+            let action = get_string(params, "action").ok();
+            match state.workflows.update_schedule(sid, name, cron, action) {
+                Some(rec) => ok_json(id, json!({ "schedule": rec })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "schedule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.schedule.enable" => {
+            let sid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match state.workflows.enable_schedule(sid, enabled) {
+                Some(rec) => ok_json(id, json!({ "schedule": rec })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "schedule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.schedule.delete" => {
+            let sid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.delete_schedule(sid) {
+                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "schedule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.schedule.trigger" => {
+            let sid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.trigger_schedule(sid) {
+                Some(rec) => ok_json(id, json!({ "schedule": rec, "triggered": true })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "schedule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.automation.get" => {
+            let aid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.get_automation(aid) {
+                Some(rule) => ok_json(id, json!({ "automation": rule })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "automation rule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.automation.validate" => {
+            let definition = params.get("definition").unwrap_or(&Value::Null);
+            match crate::workflows::WorkflowStore::validate_automation(definition) {
+                Ok(()) => ok_json(id, json!({ "valid": true })),
+                Err(msg) => ok_json(id, json!({ "valid": false, "error": msg })),
+            }
+        }
+        "mcsl.automation.test" => {
+            let definition = params.get("definition").unwrap_or(&Value::Null);
+            ok_json(
+                id,
+                crate::workflows::WorkflowStore::test_summary(definition),
+            )
+        }
+        "mcsl.automation.apply" => {
+            let aid = params
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let instance_id = params
+                .get("instance_id")
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            let name = get_string(params, "name").unwrap_or_else(|_| "automation".into());
+            let definition = params
+                .get("definition")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            if let Err(msg) = crate::workflows::WorkflowStore::validate_automation(&definition) {
+                return error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Validation,
+                    "INVALID_AUTOMATION",
+                );
+            }
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let rule =
+                state
+                    .workflows
+                    .apply_automation(aid, instance_id, name, definition, enabled);
+            let intent = state.workflows.create_intent(rule.id);
+            ok_json(id, json!({ "automation": rule, "intent": intent }))
+        }
+        "mcsl.automation.enable" => {
+            let aid = match get_uuid(params, "id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match state.workflows.enable_automation(aid, enabled) {
+                Some(rule) => ok_json(id, json!({ "automation": rule })),
+                None => error_json(
+                    Some(id),
+                    error_code::NOT_FOUND,
+                    "automation rule not found",
+                    DaemonErrorKind::NotFound,
+                    "NOT_FOUND",
+                ),
+            }
+        }
+        "mcsl.automation.intent.confirm" => {
+            let iid = match get_uuid(params, "intent_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            let token = match get_string(params, "confirm_token") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.confirm_intent(iid, &token) {
+                Ok(intent) => ok_json(id, json!({ "intent": intent })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Conflict,
+                    "INTENT_CONFIRM_FAILED",
+                ),
+            }
+        }
+        "mcsl.automation.intent.execute" => {
+            let iid = match get_uuid(params, "intent_id") {
+                Ok(v) => v,
+                Err(msg) => {
+                    return error_json(
+                        Some(id),
+                        error_code::INVALID_PARAMS,
+                        msg,
+                        DaemonErrorKind::Validation,
+                        "INVALID_PARAMS",
+                    );
+                }
+            };
+            match state.workflows.execute_intent(iid) {
+                Ok(intent) => ok_json(id, json!({ "intent": intent })),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Conflict,
+                    "INTENT_NOT_CONFIRMED",
+                ),
+            }
         }
         "mcsl.hook.list" => ok_json(id, json!({ "hooks": HOOK_POINTS })),
         "mcsl.webhook.list" => ok_json(id, json!({ "webhooks": state.webhooks.list() })),
@@ -2376,5 +2985,143 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ext["result"]["extension"]["title"], "Demo Ext");
+    }
+
+    #[test]
+    fn handles_all_workflow_domains() {
+        let state = DaemonState::new();
+        let inst_id = Uuid::new_v4();
+
+        // Downloads
+        let dl: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"d1","method":"mcsl.download.create","params":{"url":"https://example.invalid/core.jar","destination":"server.jar"}}"#,
+        ))
+        .unwrap();
+        let dl_id = dl["result"]["download"]["id"].as_str().unwrap();
+        let dl_cancel: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"d2","method":"mcsl.download.cancel","params":{{"id":"{dl_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(dl_cancel["result"]["download"]["status"], "cancelled");
+        let dl_retry: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"d3","method":"mcsl.download.retry","params":{{"id":"{dl_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(dl_retry["result"]["download"]["retries"], 1);
+
+        // Provisioning
+        let prov: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"p1","method":"mcsl.provisioning.resolve","params":{"source":"fastmirror","version":"1.21.4"}}"#,
+        ))
+        .unwrap();
+        let prov_id = prov["result"]["plan"]["id"].as_str().unwrap();
+        let prov_exec: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"p2","method":"mcsl.provisioning.execute","params":{{"id":"{prov_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(prov_exec["result"]["plan"]["status"], "completed");
+
+        // Backup + Restore confirm/execute safety gate
+        let bk: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"b1","method":"mcsl.backup.create","params":{{"instance_id":"{inst_id}","label":"pre-upgrade"}}}}"#
+            ),
+        ))
+        .unwrap();
+        let bk_id = bk["result"]["backup"]["id"].as_str().unwrap();
+        let rp: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"b2","method":"mcsl.backup.restore.plan","params":{{"backup_id":"{bk_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        let rp_id = rp["result"]["plan"]["id"].as_str().unwrap();
+        let token = rp["result"]["plan"]["confirm_token"].as_str().unwrap();
+        let blocked: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"b3","method":"mcsl.backup.restore.execute","params":{{"plan_id":"{rp_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert!(blocked.get("error").is_some());
+        let confirmed: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"b4","method":"mcsl.backup.restore.confirm","params":{{"plan_id":"{rp_id}","confirm_token":"{token}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(confirmed["result"]["plan"]["confirmed"], true);
+        let executed: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"b5","method":"mcsl.backup.restore.execute","params":{{"plan_id":"{rp_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(executed["result"]["plan"]["executed"], true);
+
+        // Schedule
+        let sc: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"s1","method":"mcsl.schedule.create","params":{"name":"Nightly","cron":"0 3 * * *","action":"backup"}}"#,
+        ))
+        .unwrap();
+        let sc_id = sc["result"]["schedule"]["id"].as_str().unwrap();
+        let triggered: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"s2","method":"mcsl.schedule.trigger","params":{{"id":"{sc_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(triggered["result"]["triggered"], true);
+
+        // Automation + Intent confirm/execute safety gate
+        let valid: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"a1","method":"mcsl.automation.validate","params":{"definition":{"actions":["notify"]}}}"#,
+        ))
+        .unwrap();
+        assert_eq!(valid["result"]["valid"], true);
+        let applied: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"a2","method":"mcsl.automation.apply","params":{"name":"Auto","definition":{"actions":["notify"]}}}"#,
+        ))
+        .unwrap();
+        let intent_id = applied["result"]["intent"]["id"].as_str().unwrap();
+        let intent_token = applied["result"]["intent"]["confirm_token"]
+            .as_str()
+            .unwrap();
+        let i_conf: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"a3","method":"mcsl.automation.intent.confirm","params":{{"intent_id":"{intent_id}","confirm_token":"{intent_token}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(i_conf["result"]["intent"]["confirmed"], true);
+        let i_exec: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":"a4","method":"mcsl.automation.intent.execute","params":{{"intent_id":"{intent_id}"}}}}"#
+            ),
+        ))
+        .unwrap();
+        assert_eq!(i_exec["result"]["intent"]["executed"], true);
     }
 }
