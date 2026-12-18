@@ -37,3 +37,7 @@ pnpm-debug.log*
 
 # Local Agent State
 .pi/
+
+# Private Design Docs (local only)
+docs/mcsl-future-rewrite.md
+docs/mcsl-future-rewrite-engineering.md
