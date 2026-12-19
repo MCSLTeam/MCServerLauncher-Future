@@ -38,6 +38,10 @@ impl ClientState {
             registry: Arc::new(NodeRegistry::new()),
         }
     }
+
+    pub fn with_registry(registry: Arc<NodeRegistry>) -> Self {
+        Self { registry }
+    }
 }
 
 #[derive(Embed)]

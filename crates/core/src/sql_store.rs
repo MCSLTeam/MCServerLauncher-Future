@@ -8,9 +8,13 @@ use sea_orm::{
 use uuid::Uuid;
 
 use crate::domain::{
-    DesiredState, InstanceRecord, LeaseLock, ObservedProcessState, ServiceHealthState,
+    DesiredState, InstanceRecord, LeaseLock, ObservedProcessState, OperationRecord,
+    OperationStatus, ServiceHealthState,
 };
-use crate::repository::RepositoryError;
+use crate::repository::{
+    DaemonStore, InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository,
+    RepositoryError,
+};
 
 pub mod instance_entity {
     use sea_orm::entity::prelude::*;
@@ -102,7 +106,23 @@ pub mod lease_lock_entity {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-/// SeaORM database store supporting SQLite (default, including `sqlite::memory:`)
+pub mod kv_entity {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "kv_state")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub key: String,
+        pub value_json: String,
+        pub updated_at_ms: i64,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
 /// and dialect-neutral schemas compatible with PostgreSQL.
 #[derive(Clone)]
 pub struct SeaOrmStore {
@@ -164,6 +184,11 @@ impl SeaOrmStore {
                 fencing_token BIGINT NOT NULL,
                 acquired_at_ms BIGINT NOT NULL,
                 expires_at_ms BIGINT NOT NULL
+            )",
+            "CREATE TABLE IF NOT EXISTS kv_state (
+                key TEXT PRIMARY KEY NOT NULL,
+                value_json TEXT NOT NULL,
+                updated_at_ms BIGINT NOT NULL
             )",
         ];
         for sql in statements {
@@ -322,6 +347,410 @@ impl SeaOrmStore {
     pub fn backend(&self) -> DbBackend {
         self.db.get_database_backend()
     }
+
+    pub async fn list_instances(&self) -> Vec<InstanceRecord> {
+        let mut items: Vec<_> = instance_entity::Entity::find()
+            .all(&self.db)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(model_to_instance)
+            .collect();
+        items.sort_by_key(|r| r.id);
+        items
+    }
+
+    pub async fn remove_instance(&self, id: Uuid) -> Result<InstanceRecord, RepositoryError> {
+        let Some(existing) = instance_entity::Entity::find_by_id(id.to_string())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        else {
+            return Err(RepositoryError::NotFound(id.to_string()));
+        };
+        let record = model_to_instance(existing.clone())
+            .ok_or_else(|| RepositoryError::NotFound(id.to_string()))?;
+        let active: instance_entity::ActiveModel = existing.into();
+        active
+            .delete(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+        Ok(record)
+    }
+
+    pub async fn get_operation(&self, id: Uuid) -> Option<OperationRecord> {
+        let model = operation_entity::Entity::find_by_id(id.to_string())
+            .one(&self.db)
+            .await
+            .ok()??;
+        model_to_operation(model)
+    }
+
+    pub async fn list_operations(&self) -> Vec<OperationRecord> {
+        let mut items: Vec<_> = operation_entity::Entity::find()
+            .all(&self.db)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(model_to_operation)
+            .collect();
+        items.sort_by_key(|r| r.id);
+        items
+    }
+
+    pub async fn upsert_operation(
+        &self,
+        record: &OperationRecord,
+    ) -> Result<OperationRecord, RepositoryError> {
+        let progress_json =
+            serde_json::to_string(&record.progress).unwrap_or_else(|_| "{}".to_owned());
+        match operation_entity::Entity::find_by_id(record.id.to_string())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        {
+            Some(existing) => {
+                let mut active: operation_entity::ActiveModel = existing.into();
+                active.kind = Set(record.kind.clone());
+                active.status = Set(enum_to_str(&record.status));
+                active.stage = Set(record.stage.clone());
+                active.progress_json = Set(progress_json);
+                active.version = Set(record.version);
+                active.error_code = Set(record.error_code.clone());
+                active.updated_at_ms = Set(record.updated_at_ms);
+                active.completed_at_ms = Set(record.completed_at_ms);
+                active
+                    .update(&self.db)
+                    .await
+                    .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+            }
+            None => {
+                let active = operation_entity::ActiveModel {
+                    id: Set(record.id.to_string()),
+                    kind: Set(record.kind.clone()),
+                    status: Set(enum_to_str(&record.status)),
+                    stage: Set(record.stage.clone()),
+                    progress_json: Set(progress_json),
+                    version: Set(record.version),
+                    error_code: Set(record.error_code.clone()),
+                    created_at_ms: Set(record.created_at_ms),
+                    updated_at_ms: Set(record.updated_at_ms),
+                    completed_at_ms: Set(record.completed_at_ms),
+                };
+                active
+                    .insert(&self.db)
+                    .await
+                    .map_err(|e| RepositoryError::AlreadyExists(e.to_string()))?;
+            }
+        }
+        Ok(record.clone())
+    }
+
+    pub async fn renew_lock(
+        &self,
+        resource_key: &str,
+        owner: &str,
+        fencing_token: i64,
+        ttl_ms: i64,
+        now_ms: i64,
+    ) -> Result<LeaseLock, RepositoryError> {
+        let Some(existing) = lease_lock_entity::Entity::find_by_id(resource_key.to_owned())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        else {
+            return Err(RepositoryError::NotFound(resource_key.to_owned()));
+        };
+        if existing.owner_principal != owner
+            || existing.fencing_token != fencing_token
+            || now_ms >= existing.expires_at_ms
+        {
+            return Err(RepositoryError::LockMismatch);
+        }
+        let mut lock = model_to_lock(existing.clone())
+            .ok_or_else(|| RepositoryError::NotFound(resource_key.to_owned()))?;
+        lock.expires_at_ms = now_ms + ttl_ms.max(1);
+        let mut active: lease_lock_entity::ActiveModel = existing.into();
+        active.expires_at_ms = Set(lock.expires_at_ms);
+        active
+            .update(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+        Ok(lock)
+    }
+
+    pub async fn release_lock(
+        &self,
+        resource_key: &str,
+        owner: &str,
+        fencing_token: i64,
+        now_ms: i64,
+    ) -> Result<(), RepositoryError> {
+        let Some(existing) = lease_lock_entity::Entity::find_by_id(resource_key.to_owned())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        else {
+            return Err(RepositoryError::NotFound(resource_key.to_owned()));
+        };
+        if existing.owner_principal != owner
+            || existing.fencing_token != fencing_token
+            || now_ms >= existing.expires_at_ms
+        {
+            return Err(RepositoryError::LockMismatch);
+        }
+        let active: lease_lock_entity::ActiveModel = existing.into();
+        active
+            .delete(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn set_kv(&self, key: &str, value_json: &str) -> Result<(), RepositoryError> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        match kv_entity::Entity::find_by_id(key.to_owned())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        {
+            Some(existing) => {
+                let mut active: kv_entity::ActiveModel = existing.into();
+                active.value_json = Set(value_json.to_owned());
+                active.updated_at_ms = Set(now_ms);
+                active
+                    .update(&self.db)
+                    .await
+                    .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+            }
+            None => {
+                let active = kv_entity::ActiveModel {
+                    key: Set(key.to_owned()),
+                    value_json: Set(value_json.to_owned()),
+                    updated_at_ms: Set(now_ms),
+                };
+                active
+                    .insert(&self.db)
+                    .await
+                    .map_err(|e| RepositoryError::AlreadyExists(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn get_kv(&self, key: &str) -> Option<String> {
+        kv_entity::Entity::find_by_id(key.to_owned())
+            .one(&self.db)
+            .await
+            .ok()??
+            .value_json
+            .into()
+    }
+
+    pub async fn delete_kv(&self, key: &str) -> Result<(), RepositoryError> {
+        if let Some(existing) = kv_entity::Entity::find_by_id(key.to_owned())
+            .one(&self.db)
+            .await
+            .map_err(|e| RepositoryError::NotFound(e.to_string()))?
+        {
+            let active: kv_entity::ActiveModel = existing.into();
+            active
+                .delete(&self.db)
+                .await
+                .map_err(|e| RepositoryError::NotFound(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+fn model_to_operation(m: operation_entity::Model) -> Option<OperationRecord> {
+    let progress: crate::domain::OperationProgress = serde_json::from_str(&m.progress_json).ok()?;
+    Some(OperationRecord {
+        id: Uuid::parse_str(&m.id).ok()?,
+        kind: m.kind,
+        status: str_to_enum::<OperationStatus>(&m.status)?,
+        stage: m.stage,
+        progress,
+        version: m.version,
+        error_code: m.error_code,
+        created_at_ms: m.created_at_ms,
+        updated_at_ms: m.updated_at_ms,
+        completed_at_ms: m.completed_at_ms,
+    })
+}
+
+fn model_to_lock(m: lease_lock_entity::Model) -> Option<LeaseLock> {
+    Some(LeaseLock {
+        lock_id: Uuid::parse_str(&m.lock_id).ok()?,
+        resource_key: m.resource_key,
+        owner_principal: m.owner_principal,
+        fencing_token: m.fencing_token,
+        acquired_at_ms: m.acquired_at_ms,
+        expires_at_ms: m.expires_at_ms,
+    })
+}
+
+/// Synchronous [`DaemonStore`] backed durably by a dedicated single-thread SQLite [`SeaOrmStore`] runtime.
+pub struct SqliteStore {
+    rt: tokio::runtime::Runtime,
+    inner: SeaOrmStore,
+}
+
+impl SqliteStore {
+    /// Open or create a SQLite database at `database_url` (e.g. `sqlite:///path/mcsl.db?mode=rwc`).
+    pub fn open(database_url: &str) -> Result<Self, sea_orm::DbErr> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| sea_orm::DbErr::Custom(e.to_string()))?;
+        let inner = rt.block_on(SeaOrmStore::connect(database_url))?;
+        Ok(Self { rt, inner })
+    }
+
+    /// Run a future on the dedicated SQLite thread.
+    ///
+    /// Uses a dedicated OS thread if currently inside a Tokio runtime to avoid nested `block_on`.
+    fn exec<T: Send + 'static>(
+        &self,
+        op: impl FnOnce(SeaOrmStore) -> std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>
+        + Send
+        + 'static,
+    ) -> T {
+        let store = self.inner.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .expect("sqlite helper runtime");
+                let res = rt.block_on(op(store));
+                let _ = tx.send(res);
+            });
+            rx.recv().expect("sqlite worker panicked")
+        } else {
+            self.rt.block_on(op(store))
+        }
+    }
+}
+
+impl InstanceRepository for SqliteStore {
+    fn get(&self, id: Uuid) -> Option<InstanceRecord> {
+        self.exec(move |s| Box::pin(async move { s.get_instance(id).await }))
+    }
+
+    fn list(&self) -> Vec<InstanceRecord> {
+        self.exec(move |s| Box::pin(async move { s.list_instances().await }))
+    }
+
+    fn insert(&self, record: InstanceRecord) -> Result<InstanceRecord, RepositoryError> {
+        self.exec(move |s| Box::pin(async move { s.insert_instance(&record).await }))
+    }
+
+    fn update_cas(
+        &self,
+        expected_version: i64,
+        record: InstanceRecord,
+    ) -> Result<InstanceRecord, RepositoryError> {
+        self.exec(move |s| {
+            Box::pin(async move { s.update_instance_cas(expected_version, record).await })
+        })
+    }
+
+    fn remove(&self, id: Uuid) -> Result<InstanceRecord, RepositoryError> {
+        self.exec(move |s| Box::pin(async move { s.remove_instance(id).await }))
+    }
+}
+
+impl OperationRepository for SqliteStore {
+    fn get(&self, id: Uuid) -> Option<OperationRecord> {
+        self.exec(move |s| Box::pin(async move { s.get_operation(id).await }))
+    }
+
+    fn list(&self) -> Vec<OperationRecord> {
+        self.exec(move |s| Box::pin(async move { s.list_operations().await }))
+    }
+
+    fn upsert(&self, record: OperationRecord) -> Result<OperationRecord, RepositoryError> {
+        self.exec(move |s| Box::pin(async move { s.upsert_operation(&record).await }))
+    }
+}
+
+impl LeaseLockRepository for SqliteStore {
+    fn acquire(
+        &self,
+        resource_key: &str,
+        owner: &str,
+        ttl_ms: i64,
+        now_ms: i64,
+    ) -> Result<LeaseLock, RepositoryError> {
+        let key = resource_key.to_owned();
+        let own = owner.to_owned();
+        self.exec(move |s| {
+            Box::pin(async move { s.acquire_lock(&key, &own, ttl_ms, now_ms).await })
+        })
+    }
+
+    fn renew(
+        &self,
+        resource_key: &str,
+        owner: &str,
+        fencing_token: i64,
+        ttl_ms: i64,
+        now_ms: i64,
+    ) -> Result<LeaseLock, RepositoryError> {
+        let key = resource_key.to_owned();
+        let own = owner.to_owned();
+        self.exec(move |s| {
+            Box::pin(async move {
+                s.renew_lock(&key, &own, fencing_token, ttl_ms, now_ms)
+                    .await
+            })
+        })
+    }
+
+    fn release(
+        &self,
+        resource_key: &str,
+        owner: &str,
+        fencing_token: i64,
+        now_ms: i64,
+    ) -> Result<(), RepositoryError> {
+        let key = resource_key.to_owned();
+        let own = owner.to_owned();
+        self.exec(move |s| {
+            Box::pin(async move { s.release_lock(&key, &own, fencing_token, now_ms).await })
+        })
+    }
+}
+
+impl DaemonStore for SqliteStore {
+    fn set_kv(&self, key: &str, value: &str) -> Result<(), RepositoryError> {
+        let k = key.to_owned();
+        let v = value.to_owned();
+        self.exec(move |s| Box::pin(async move { s.set_kv(&k, &v).await }))
+    }
+
+    fn get_kv(&self, key: &str) -> Option<String> {
+        let k = key.to_owned();
+        self.exec(move |s| Box::pin(async move { s.get_kv(&k).await }))
+    }
+
+    fn delete_kv(&self, key: &str) -> Result<(), RepositoryError> {
+        let k = key.to_owned();
+        self.exec(move |s| Box::pin(async move { s.delete_kv(&k).await }))
+    }
+}
+
+/// Also keep `InMemoryStore` usable anywhere a generic `DaemonStore` is expected.
+#[allow(dead_code)]
+fn _assert_in_memory_impls_daemon_store() {
+    fn assert_store<T: DaemonStore>() {}
+    assert_store::<InMemoryStore>();
+    assert_store::<SqliteStore>();
 }
 
 fn enum_to_str<T: serde::Serialize>(val: &T) -> String {
@@ -394,5 +823,29 @@ mod tests {
             .await
             .unwrap();
         assert!(l2.fencing_token > l1.fencing_token);
+    }
+
+    #[test]
+    fn sqlite_store_persists_instances_and_kv_across_reopen() {
+        let dir = std::env::temp_dir().join(format!("mcsl_sqlite_store_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("mcsl.db");
+        let url = format!("sqlite://{}?mode=rwc", db_path.display());
+        let id = Uuid::new_v4();
+
+        {
+            let store = SqliteStore::open(&url).unwrap();
+            InstanceRepository::insert(&store, InstanceRecord::new(id, "lobby", 1_000)).unwrap();
+            store.set_kv("workflows", r#"{"count":1}"#).unwrap();
+        }
+
+        let reopened = SqliteStore::open(&url).unwrap();
+        let fetched = InstanceRepository::get(&reopened, id).expect("instance should persist");
+        assert_eq!(fetched.name, "lobby");
+        assert_eq!(
+            reopened.get_kv("workflows").as_deref(),
+            Some(r#"{"count":1}"#)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

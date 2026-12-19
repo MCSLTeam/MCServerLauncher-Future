@@ -70,6 +70,26 @@ pub trait LeaseLockRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 }
 
+/// Unified repository + key-value persistence contract used by `mcsl-daemon`.
+pub trait DaemonStore: InstanceRepository + OperationRepository + LeaseLockRepository {
+    /// Persist an arbitrary JSON document under `key` (no-op for ephemeral stores).
+    fn set_kv(&self, _key: &str, _value: &str) -> Result<(), RepositoryError> {
+        Ok(())
+    }
+
+    /// Retrieve a previously persisted JSON document by `key`.
+    fn get_kv(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    /// Delete a persisted key.
+    fn delete_kv(&self, _key: &str) -> Result<(), RepositoryError> {
+        Ok(())
+    }
+}
+
+impl DaemonStore for InMemoryStore {}
+
 #[derive(Default)]
 struct MemoryState {
     instances: HashMap<Uuid, InstanceRecord>,
