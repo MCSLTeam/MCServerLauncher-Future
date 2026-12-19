@@ -14,11 +14,13 @@ anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
 mcsl-client.workspace = true
+mcsl-core.workspace = true
 mcsl-daemon.workspace = true
 mcsl-protocol.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true

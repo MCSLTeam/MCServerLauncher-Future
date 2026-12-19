@@ -560,7 +560,7 @@ fn dispatch_request_inner(
                 None,
                 json!({}),
             );
-            let _ = state.shutdown_tx.send(true);
+            state.shutdown_tx.send_replace(true);
             ok_json(id, json!({ "accepted": true }))
         }
         "mcsl.event.subscribe" => {

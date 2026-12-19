@@ -15,18 +15,41 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use uuid::Uuid;
 
+async fn rpc_call_with_events(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    payload: &str,
+    pushed: &mut Vec<Value>,
+) -> Value {
+    let req: Value = serde_json::from_str(payload).unwrap();
+    let expected_id = req.get("id").cloned();
+    ws.send(Message::Text(payload.into())).await.unwrap();
+    loop {
+        let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("timed out waiting for response frame")
+            .expect("response frame")
+            .unwrap();
+        let Message::Text(text) = msg else {
+            panic!("expected text JSON-RPC frame, got {msg:?}");
+        };
+        let val: Value = serde_json::from_str(&text).unwrap();
+        if val.get("id").is_some() && val.get("id") == expected_id.as_ref() {
+            return val;
+        }
+        pushed.push(val);
+    }
+}
+
 async fn rpc_call(
     ws: &mut tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
     payload: &str,
 ) -> Value {
-    ws.send(Message::Text(payload.into())).await.unwrap();
-    let msg = ws.next().await.expect("response frame").unwrap();
-    let Message::Text(text) = msg else {
-        panic!("expected text JSON-RPC response, got {msg:?}");
-    };
-    serde_json::from_str(&text).unwrap()
+    let mut ignored = Vec::new();
+    rpc_call_with_events(ws, payload, &mut ignored).await
 }
 
 #[tokio::test]
@@ -44,6 +67,7 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
             .unwrap()
             .with_root_token("root-secret-token"),
     );
+    let daemon_state_shutdown = Arc::clone(&daemon_state);
     let daemon_id = daemon_state.node_id;
 
     // Seed an orphaned log-only instance to verify restart downgrade enforcement end-to-end.
@@ -72,11 +96,16 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
         let _ = axum::serve(client_listener, build_client_router(client_state)).await;
     });
 
-    // 0. Unauthenticated /api/v2 connection is rejected before upgrade.
+    // 0. Unauthenticated and invalid-token /api/v2 connections are rejected before upgrade.
     let unauth_url = format!("ws://{daemon_addr}/api/v2");
     assert!(
         connect_async(&unauth_url).await.is_err(),
         "daemon must reject missing token"
+    );
+    let wrong_url = format!("ws://{daemon_addr}/api/v2?token=wrong-token");
+    assert!(
+        connect_async(&wrong_url).await.is_err(),
+        "daemon must reject invalid token"
     );
 
     // Connect through mcsl-client transparent proxy with ?token=... forwarded.
@@ -107,9 +136,11 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
     .await;
     assert_eq!(sub["result"]["subscribed"], true);
 
-    let created = rpc_call(
+    let mut pushed_events = Vec::new();
+    let created = rpc_call_with_events(
         &mut ws,
         r#"{"jsonrpc":"2.0","id":"3","method":"mcsl.instance.create","params":{"name":"e2e-smp"}}"#,
+        &mut pushed_events,
     )
     .await;
     let instance_id = created["result"]["instance"]["id"]
@@ -117,6 +148,28 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
         .unwrap()
         .to_owned();
     assert_eq!(created["result"]["instance"]["name"], "e2e-smp");
+
+    // Verify real live WebSocket push notification without polling.
+    if !pushed_events
+        .iter()
+        .any(|e| e["method"] == "mcsl.event.instance.catalog.changed")
+    {
+        let push_msg = tokio::time::timeout(Duration::from_secs(2), ws.next())
+            .await
+            .expect("expected live WS push for instance.catalog.changed")
+            .expect("ws frame")
+            .unwrap();
+        let Message::Text(push_text) = push_msg else {
+            panic!("expected text push event, got {push_msg:?}");
+        };
+        pushed_events.push(serde_json::from_str(&push_text).unwrap());
+    }
+    assert!(
+        pushed_events
+            .iter()
+            .any(|e| e["method"] == "mcsl.event.instance.catalog.changed"),
+        "expected live push for mcsl.event.instance.catalog.changed"
+    );
 
     let replay = rpc_call(
         &mut ws,
@@ -277,6 +330,76 @@ async fn client_transparently_relays_rpc_and_binary_frames_to_daemon() {
         .await;
         assert_eq!(halted["result"]["observed_state"], "stopped");
     }
+
+    // 9. Real .tar.gz backup + confirm_token-gated restore round-trip.
+    let inst_dir = data_dir.join("instances").join(&instance_id);
+    fs::create_dir_all(&inst_dir).unwrap();
+    fs::write(inst_dir.join("server.properties"), b"motd=original\n").unwrap();
+
+    let bk = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"bk1","method":"mcsl.backup.create","params":{{"instance_id":"{instance_id}","label":"e2e"}}}}"#
+        ),
+    )
+    .await;
+    let bk_id = bk["result"]["backup"]["id"].as_str().unwrap();
+    assert!(bk["result"]["backup"]["size_bytes"].as_u64().unwrap() > 0);
+    let archive = bk["result"]["backup"]["archive_path"].as_str().unwrap();
+    assert!(fs::metadata(archive).unwrap().len() > 0);
+
+    fs::write(inst_dir.join("server.properties"), b"motd=corrupted\n").unwrap();
+    let plan = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"bk2","method":"mcsl.backup.restore.plan","params":{{"backup_id":"{bk_id}"}}}}"#
+        ),
+    )
+    .await;
+    let plan_id = plan["result"]["plan"]["id"].as_str().unwrap();
+    let confirm_token = plan["result"]["plan"]["confirm_token"].as_str().unwrap();
+    let blocked = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"bk3","method":"mcsl.backup.restore.execute","params":{{"plan_id":"{plan_id}"}}}}"#
+        ),
+    )
+    .await;
+    assert!(blocked.get("error").is_some());
+
+    let _ = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"bk4","method":"mcsl.backup.restore.confirm","params":{{"plan_id":"{plan_id}","confirm_token":"{confirm_token}"}}}}"#
+        ),
+    )
+    .await;
+    let restored = rpc_call(
+        &mut ws,
+        &format!(
+            r#"{{"jsonrpc":"2.0","id":"bk5","method":"mcsl.backup.restore.execute","params":{{"plan_id":"{plan_id}"}}}}"#
+        ),
+    )
+    .await;
+    assert_eq!(restored["result"]["plan"]["executed"], true);
+    assert_eq!(
+        fs::read_to_string(inst_dir.join("server.properties")).unwrap(),
+        "motd=original\n"
+    );
+
+    // 10. Graceful shutdown RPC triggers daemon shutdown watch.
+    let sd = rpc_call(
+        &mut ws,
+        r#"{"jsonrpc":"2.0","id":"sd1","method":"mcsl.daemon.shutdown.request","params":{}}"#,
+    )
+    .await;
+    assert_eq!(sd["result"]["accepted"], true);
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        daemon_state_shutdown.wait_for_shutdown(),
+    )
+    .await
+    .expect("daemon shutdown watch triggered");
 
     let _ = ws.close(None).await;
     daemon_task.abort();
