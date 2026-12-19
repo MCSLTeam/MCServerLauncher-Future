@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { FitAddon } from "@xterm/addon-fit";
@@ -32,8 +32,9 @@ import {
   Label,
   Modal,
   PageHeader,
-  TextArea,
 } from "@mcslteam/mcsl-ui-kit";
+
+const CodeEditor = lazy(() => import("../components/CodeEditor.tsx"));
 
 import type { DirEntry, ProcessSnapshot } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -84,6 +85,7 @@ export function InstanceDetailPage() {
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState("");
+  const [editingOriginal, setEditingOriginal] = useState("");
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
   // HeroUI v3 Modal prompt replacing window.prompt
@@ -285,14 +287,26 @@ export function InstanceDetailPage() {
     }
     if (!client) return;
     const res = await client.request<{ content: string }>("mcsl.file.read", { path: nextPath });
+    const content = res.content ?? "";
     setEditingPath(nextPath);
-    setEditingContent(res.content ?? "");
+    setEditingContent(content);
+    setEditingOriginal(content);
+  }
+
+  async function handleReloadFile() {
+    if (!client || !editingPath) return;
+    const res = await client.request<{ content: string }>("mcsl.file.read", { path: editingPath });
+    const content = res.content ?? "";
+    setEditingContent(content);
+    setEditingOriginal(content);
   }
 
   async function handleSaveFile() {
     if (!client || !editingPath) return;
     await client.request("mcsl.file.write", { path: editingPath, content: editingContent });
-    setEditingPath(null);
+    setEditingOriginal(editingContent);
+    setSavedNotice(t("action.saved"));
+    setTimeout(() => setSavedNotice(null), 1800);
     await loadDir(cwd);
   }
 
@@ -690,32 +704,28 @@ export function InstanceDetailPage() {
             {uploadStatus && <p className="text-xs text-[var(--brand-text)]">{uploadStatus}</p>}
 
             {editingPath ? (
-              <Card className="space-y-3 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-sm font-semibold">
-                      {t("detail.files.editor_title")}: <code>{editingPath}</code>
-                    </span>
-                    <p className="text-xs text-[var(--muted)]">{t("detail.files.editor_note")}</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={() => setEditingPath(null)}>
-                      {t("action.cancel")}
-                    </Button>
-                    <Button size="sm" variant="primary" onClick={() => void handleSaveFile()}>
-                      <Save className="h-3.5 w-3.5" />
-                      {t("action.save")}
-                    </Button>
-                  </div>
-                </div>
-                <TextArea
-                  value={editingContent}
-                  onChange={(e) => setEditingContent(e.target.value)}
-                  rows={14}
-                  fullWidth
-                  className="font-mono text-xs"
-                />
-              </Card>
+              <div className="space-y-2">
+                {savedNotice && <p className="text-xs text-[var(--brand-text)]">{savedNotice}</p>}
+                <Suspense
+                  fallback={
+                    <Card className="p-10 text-center text-xs text-[var(--muted)]">
+                      {t("detail.files.editor_loading")}
+                    </Card>
+                  }
+                >
+                  <CodeEditor
+                    filename={editingPath}
+                    value={editingContent}
+                    onChange={setEditingContent}
+                    dirty={editingContent !== editingOriginal}
+                    showToolbar
+                    height="520px"
+                    onSave={() => void handleSaveFile()}
+                    onReload={() => void handleReloadFile()}
+                    onClose={() => setEditingPath(null)}
+                  />
+                </Suspense>
+              </div>
             ) : (
               <Card className="p-0">
                 {entries.length === 0 ? (
@@ -926,13 +936,21 @@ export function InstanceDetailPage() {
         {tab === "settings" && (
           <Card className="space-y-3 p-5">
             <Label className="text-sm font-semibold">{t("detail.settings.json_label")}</Label>
-            <TextArea
-              value={settingsJson}
-              onChange={(e) => setSettingsJson(e.target.value)}
-              rows={10}
-              fullWidth
-              className="font-mono text-xs"
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-xs text-[var(--muted)]">
+                  {t("detail.files.editor_loading")}
+                </div>
+              }
+            >
+              <CodeEditor
+                language="json"
+                value={settingsJson}
+                onChange={setSettingsJson}
+                height="320px"
+                onSave={() => void handleSaveSettings()}
+              />
+            </Suspense>
             <div className="flex items-center gap-3">
               <Button variant="primary" size="sm" onClick={() => void handleSaveSettings()}>
                 <Save className="h-3.5 w-3.5" />
@@ -946,13 +964,21 @@ export function InstanceDetailPage() {
         {tab === "rules" && (
           <Card className="space-y-3 p-5">
             <Label className="text-sm font-semibold">{t("detail.rules.json_label")}</Label>
-            <TextArea
-              value={rulesJson}
-              onChange={(e) => setRulesJson(e.target.value)}
-              rows={10}
-              fullWidth
-              className="font-mono text-xs"
-            />
+            <Suspense
+              fallback={
+                <div className="p-8 text-center text-xs text-[var(--muted)]">
+                  {t("detail.files.editor_loading")}
+                </div>
+              }
+            >
+              <CodeEditor
+                language="json"
+                value={rulesJson}
+                onChange={setRulesJson}
+                height="320px"
+                onSave={() => void handleSaveRules()}
+              />
+            </Suspense>
             <div className="flex items-center gap-3">
               <Button variant="primary" size="sm" onClick={() => void handleSaveRules()}>
                 <Save className="h-3.5 w-3.5" />

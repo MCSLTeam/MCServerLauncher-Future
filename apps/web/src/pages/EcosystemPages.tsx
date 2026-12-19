@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, Play, Plus, RefreshCw, RotateCcw, Trash2, XCircle } from "lucide-react";
 
-import { Badge, Button, Card, EmptyState, Input, Label, TextArea } from "@mcslteam/mcsl-ui-kit";
+import { Badge, Button, Card, EmptyState, Input, Label } from "@mcslteam/mcsl-ui-kit";
+
+const CodeEditor = lazy(() => import("../components/CodeEditor.tsx"));
 
 import type { WebhookRecord } from "../api/types.ts";
 import { useMfpStore } from "../stores/mfpStore.ts";
@@ -419,13 +421,20 @@ export function ExtensionsPage() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">{t("extensions.automation.definition")}</Label>
-              <TextArea
-                value={autoDef}
-                onChange={(e) => setAutoDef(e.target.value)}
-                rows={8}
-                fullWidth
-                className="font-mono text-xs"
-              />
+              <Suspense
+                fallback={
+                  <div className="p-8 text-center text-xs text-[var(--muted)]">
+                    {t("detail.files.editor_loading")}
+                  </div>
+                }
+              >
+                <CodeEditor
+                  language="json"
+                  value={autoDef}
+                  onChange={setAutoDef}
+                  height="260px"
+                />
+              </Suspense>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
