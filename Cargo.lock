@@ -1140,6 +1140,7 @@ dependencies = [
  "clap",
  "futures-util",
  "mcsl-client",
+ "mcsl-core",
  "mcsl-daemon",
  "mcsl-protocol",
  "serde_json",
