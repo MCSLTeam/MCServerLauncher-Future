@@ -241,6 +241,66 @@ impl WebhookManager {
     pub fn delete(&self, id: Uuid) -> Option<WebhookRecord> {
         self.items.lock().expect("mutex poisoned").remove(&id)
     }
+
+    pub fn export_json(&self) -> String {
+        serde_json::to_string(&self.list()).unwrap_or_else(|_| "[]".into())
+    }
+
+    pub fn load_json(&self, raw: &str) {
+        if let Ok(items) = serde_json::from_str::<Vec<WebhookRecord>>(raw) {
+            let mut guard = self.items.lock().expect("mutex poisoned");
+            guard.clear();
+            for item in items {
+                guard.insert(item.id, item);
+            }
+        }
+    }
+
+    /// Asynchronously POST `payload` to enabled webhooks subscribed to `event_name` with timeout and retries.
+    pub fn dispatch_event(&self, event_name: &str, payload: Value) {
+        let targets: Vec<String> = self
+            .items
+            .lock()
+            .expect("mutex poisoned")
+            .values()
+            .filter(|w| {
+                w.enabled && (w.events.is_empty() || w.events.iter().any(|e| e == event_name))
+            })
+            .map(|w| w.url.clone())
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let event = event_name.to_owned();
+        handle.spawn(async move {
+            let Ok(client) = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+            else {
+                return;
+            };
+            let body = json!({ "event": event, "payload": payload });
+            for url in targets {
+                for attempt in 0..3 {
+                    match client.post(&url).json(&body).send().await {
+                        Ok(resp) if resp.status().is_success() => break,
+                        Ok(_) | Err(_) if attempt < 2 => {
+                            tokio::time::sleep(std::time::Duration::from_millis(
+                                250 * (attempt + 1) as u64,
+                            ))
+                            .await;
+                        }
+                        _ => {
+                            tracing::warn!(webhook_url = %url, event = %body["event"], "webhook delivery failed");
+                        }
+                    }
+                }
+            }
+        });
+    }
 }
 
 /// Structured audit entry recorded for mutating control-plane actions.

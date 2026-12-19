@@ -1,13 +1,26 @@
-//! In-process workflow managers for MFP v2 domains:
-//! downloads, provisioning plans, backups & restore confirmation, schedules, and automation intents.
+//! Real workflow managers for MFP v2 domains:
+//! streaming HTTP downloads (`reqwest`), provisioning plans, real `.tar.gz` backups & Tar-Slip-safe restore,
+//! 5-field cron schedules, and validated automation rules & confirmation intents.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::fs::{self, File};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use futures_util::StreamExt;
+use mcsl_core::repository::DaemonStore;
+use mcsl_core::scoped_fs::ScopedFs;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tar::{Archive, Builder};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::cron::CronExpr;
 use crate::dispatcher::now_ms;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,6 +32,8 @@ pub struct DownloadTask {
     pub bytes_downloaded: u64,
     pub total_bytes: Option<u64>,
     pub retries: u32,
+    #[serde(default)]
+    pub error: Option<String>,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -30,6 +45,12 @@ pub struct ProvisioningPlan {
     pub version: String,
     pub status: String,
     pub steps: Vec<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub destination: Option<String>,
+    #[serde(default)]
+    pub download_id: Option<Uuid>,
     pub created_at_ms: i64,
 }
 
@@ -39,6 +60,8 @@ pub struct BackupRecord {
     pub instance_id: Uuid,
     pub label: String,
     pub size_bytes: u64,
+    #[serde(default)]
+    pub archive_path: Option<String>,
     pub created_at_ms: i64,
 }
 
@@ -85,14 +108,8 @@ pub struct AutomationIntent {
     pub created_at_ms: i64,
 }
 
-/// Consolidated thread-safe store for Download, Provisioning, Backup, Schedule, and Automation workflows.
-#[derive(Default)]
-pub struct WorkflowStore {
-    inner: Mutex<WorkflowState>,
-}
-
-#[derive(Default)]
-struct WorkflowState {
+#[derive(Default, Serialize, Deserialize)]
+struct WorkflowSnapshot {
     downloads: HashMap<Uuid, DownloadTask>,
     provisioning: HashMap<Uuid, ProvisioningPlan>,
     backups: HashMap<Uuid, BackupRecord>,
@@ -102,9 +119,34 @@ struct WorkflowState {
     intents: HashMap<Uuid, AutomationIntent>,
 }
 
+/// Consolidated thread-safe store for Download, Provisioning, Backup, Schedule, and Automation workflows.
+#[derive(Default)]
+pub struct WorkflowStore {
+    inner: Mutex<WorkflowSnapshot>,
+    cancel_tokens: Mutex<HashMap<Uuid, CancellationToken>>,
+}
+
 impl WorkflowStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Restore persisted workflow records from `store` KV (`"workflows"`).
+    pub fn load_from_store(&self, store: &dyn DaemonStore) {
+        if let Some(raw) = store.get_kv("workflows")
+            && let Ok(snapshot) = serde_json::from_str::<WorkflowSnapshot>(&raw)
+        {
+            *self.inner.lock().expect("mutex poisoned") = snapshot;
+        }
+    }
+
+    /// Persist all workflow records to `store` KV (`"workflows"`).
+    pub fn save_to_store(&self, store: &dyn DaemonStore) {
+        let json = {
+            let guard = self.inner.lock().expect("mutex poisoned");
+            serde_json::to_string(&*guard).unwrap_or_else(|_| "{}".into())
+        };
+        let _ = store.set_kv("workflows", &json);
     }
 
     // --- Downloads ---
@@ -131,6 +173,7 @@ impl WorkflowStore {
             bytes_downloaded: 0,
             total_bytes: None,
             retries: 0,
+            error: None,
             created_at_ms: now,
             updated_at_ms: now,
         };
@@ -142,7 +185,101 @@ impl WorkflowStore {
         task
     }
 
+    /// Spawn a real streaming HTTP download into `scoped_fs.resolve(destination)` with cancellation support.
+    pub fn spawn_download(
+        self: &Arc<Self>,
+        task: DownloadTask,
+        scoped_fs: ScopedFs,
+        store: Arc<dyn DaemonStore>,
+    ) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let target = match scoped_fs.resolve(&task.destination) {
+            Ok(p) => p,
+            Err(err) => {
+                self.mark_download_failed(task.id, err.to_string(), store.as_ref());
+                return;
+            }
+        };
+        let token = CancellationToken::new();
+        self.cancel_tokens
+            .lock()
+            .expect("mutex poisoned")
+            .insert(task.id, token.clone());
+        let me = Arc::clone(self);
+
+        handle.spawn(async move {
+            me.update_download_status(task.id, "downloading", None, store.as_ref());
+            let result = run_streaming_download(&me, task.id, &task.url, &target, &token).await;
+            me.cancel_tokens
+                .lock()
+                .expect("mutex poisoned")
+                .remove(&task.id);
+            match result {
+                Ok(()) => me.update_download_status(task.id, "completed", None, store.as_ref()),
+                Err(DownloadErr::Cancelled) => {
+                    let _ = fs::remove_file(&target);
+                    me.update_download_status(task.id, "cancelled", None, store.as_ref());
+                }
+                Err(DownloadErr::Failed(msg)) => {
+                    let _ = fs::remove_file(&target);
+                    me.mark_download_failed(task.id, msg, store.as_ref());
+                }
+            }
+        });
+    }
+
+    fn update_download_status(
+        &self,
+        id: Uuid,
+        status: &str,
+        error: Option<String>,
+        store: &dyn DaemonStore,
+    ) {
+        if let Some(task) = self
+            .inner
+            .lock()
+            .expect("mutex poisoned")
+            .downloads
+            .get_mut(&id)
+        {
+            task.status = status.into();
+            task.error = error;
+            task.updated_at_ms = now_ms();
+        }
+        self.save_to_store(store);
+    }
+
+    fn mark_download_failed(&self, id: Uuid, error: String, store: &dyn DaemonStore) {
+        self.update_download_status(id, "failed", Some(error), store);
+    }
+
+    fn record_download_progress(&self, id: Uuid, bytes: u64, total: Option<u64>) {
+        if let Some(task) = self
+            .inner
+            .lock()
+            .expect("mutex poisoned")
+            .downloads
+            .get_mut(&id)
+        {
+            task.bytes_downloaded = bytes;
+            if total.is_some() {
+                task.total_bytes = total;
+            }
+            task.updated_at_ms = now_ms();
+        }
+    }
+
     pub fn cancel_download(&self, id: Uuid) -> Option<DownloadTask> {
+        if let Some(token) = self
+            .cancel_tokens
+            .lock()
+            .expect("mutex poisoned")
+            .remove(&id)
+        {
+            token.cancel();
+        }
         let mut guard = self.inner.lock().expect("mutex poisoned");
         let task = guard.downloads.get_mut(&id)?;
         task.status = "cancelled".into();
@@ -154,23 +291,35 @@ impl WorkflowStore {
         let mut guard = self.inner.lock().expect("mutex poisoned");
         let task = guard.downloads.get_mut(&id)?;
         task.status = "queued".into();
+        task.bytes_downloaded = 0;
+        task.error = None;
         task.retries += 1;
         task.updated_at_ms = now_ms();
         Some(task.clone())
     }
 
     // --- Provisioning ---
-    pub fn resolve_provisioning(&self, source: String, version: String) -> ProvisioningPlan {
+    pub fn resolve_provisioning(
+        &self,
+        source: String,
+        version: String,
+        download_url: Option<String>,
+        destination: Option<String>,
+    ) -> ProvisioningPlan {
+        let mut steps = vec!["verify_runtime".into()];
+        if download_url.is_some() {
+            steps.push("download_artifact".into());
+        }
+        steps.push("prepare_workspace".into());
         let plan = ProvisioningPlan {
             id: Uuid::new_v4(),
             source,
             version,
             status: "resolved".into(),
-            steps: vec![
-                "verify_runtime".into(),
-                "download_artifact".into(),
-                "prepare_workspace".into(),
-            ],
+            steps,
+            download_url,
+            destination,
+            download_id: None,
             created_at_ms: now_ms(),
         };
         self.inner
@@ -190,14 +339,51 @@ impl WorkflowStore {
             .cloned()
     }
 
-    pub fn execute_provisioning(&self, id: Uuid) -> Option<ProvisioningPlan> {
-        let mut guard = self.inner.lock().expect("mutex poisoned");
-        let plan = guard.provisioning.get_mut(&id)?;
-        plan.status = "completed".into();
-        Some(plan.clone())
+    pub fn execute_provisioning(
+        self: &Arc<Self>,
+        id: Uuid,
+        scoped_fs: Option<&ScopedFs>,
+        store: Arc<dyn DaemonStore>,
+    ) -> Option<ProvisioningPlan> {
+        let mut plan = self
+            .inner
+            .lock()
+            .expect("mutex poisoned")
+            .provisioning
+            .get(&id)
+            .cloned()?;
+
+        if let Some(fs_root) = scoped_fs {
+            let workspace_rel = format!("instances/provisioning-{}", plan.id);
+            if let Ok(ws_dir) = fs_root.resolve(&workspace_rel) {
+                let _ = fs::create_dir_all(ws_dir);
+            }
+            if let Some(url) = plan.download_url.clone() {
+                let dest = plan
+                    .destination
+                    .clone()
+                    .unwrap_or_else(|| format!("{workspace_rel}/artifact.bin"));
+                let dl = self.create_download(url, dest);
+                plan.download_id = Some(dl.id);
+                plan.status = "downloading".into();
+                self.spawn_download(dl, fs_root.clone(), Arc::clone(&store));
+            } else {
+                plan.status = "completed".into();
+            }
+        } else {
+            plan.status = "completed".into();
+        }
+
+        self.inner
+            .lock()
+            .expect("mutex poisoned")
+            .provisioning
+            .insert(plan.id, plan.clone());
+        self.save_to_store(store.as_ref());
+        Some(plan)
     }
 
-    // --- Backups ---
+    // --- Backups (real .tar.gz archives + Tar-Slip-safe restore) ---
     pub fn list_backups(&self, instance_id: Option<Uuid>) -> Vec<BackupRecord> {
         let mut items: Vec<_> = self
             .inner
@@ -212,12 +398,42 @@ impl WorkflowStore {
         items
     }
 
-    pub fn create_backup(&self, instance_id: Uuid, label: String) -> BackupRecord {
+    /// Create a backup record, optionally archiving `instance_dir` to `<data_root>/backups/<instance_id>/<backup_id>.tar.gz`.
+    pub fn create_backup(
+        &self,
+        instance_id: Uuid,
+        label: String,
+        data_root: Option<&Path>,
+    ) -> Result<BackupRecord, String> {
+        let id = Uuid::new_v4();
+        let mut size_bytes = 0u64;
+        let mut archive_path = None;
+
+        if let Some(root) = data_root {
+            let backups_dir = root.join("backups").join(instance_id.to_string());
+            fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
+            let archive_file = backups_dir.join(format!("{id}.tar.gz"));
+            let inst_dir = root.join("instances").join(instance_id.to_string());
+            fs::create_dir_all(&inst_dir).map_err(|e| e.to_string())?;
+
+            let tar_gz = File::create(&archive_file).map_err(|e| e.to_string())?;
+            let enc = GzEncoder::new(tar_gz, Compression::default());
+            let mut tar = Builder::new(enc);
+            tar.append_dir_all(".", &inst_dir)
+                .map_err(|e| e.to_string())?;
+            let enc = tar.into_inner().map_err(|e| e.to_string())?;
+            enc.finish().map_err(|e| e.to_string())?;
+
+            size_bytes = fs::metadata(&archive_file).map(|m| m.len()).unwrap_or(0);
+            archive_path = Some(archive_file.to_string_lossy().into_owned());
+        }
+
         let rec = BackupRecord {
-            id: Uuid::new_v4(),
+            id,
             instance_id,
             label,
-            size_bytes: 0,
+            size_bytes,
+            archive_path,
             created_at_ms: now_ms(),
         };
         self.inner
@@ -225,15 +441,20 @@ impl WorkflowStore {
             .expect("mutex poisoned")
             .backups
             .insert(rec.id, rec.clone());
-        rec
+        Ok(rec)
     }
 
     pub fn delete_backup(&self, id: Uuid) -> Option<BackupRecord> {
-        self.inner
+        let removed = self
+            .inner
             .lock()
             .expect("mutex poisoned")
             .backups
-            .remove(&id)
+            .remove(&id)?;
+        if let Some(path) = &removed.archive_path {
+            let _ = fs::remove_file(path);
+        }
+        Some(removed)
     }
 
     pub fn prune_backups(&self, instance_id: Option<Uuid>, keep_latest: usize) -> usize {
@@ -252,7 +473,11 @@ impl WorkflowStore {
             .collect();
         let count = to_remove.len();
         for id in to_remove {
-            guard.backups.remove(&id);
+            if let Some(removed) = guard.backups.remove(&id)
+                && let Some(path) = removed.archive_path
+            {
+                let _ = fs::remove_file(path);
+            }
         }
         count
     }
@@ -286,15 +511,38 @@ impl WorkflowStore {
         Ok(plan.clone())
     }
 
-    pub fn execute_restore(&self, plan_id: Uuid) -> Result<RestorePlan, &'static str> {
+    pub fn execute_restore(
+        &self,
+        plan_id: Uuid,
+        data_root: Option<&Path>,
+    ) -> Result<RestorePlan, String> {
+        let (backup_id, instance_id, archive_path) = {
+            let guard = self.inner.lock().expect("mutex poisoned");
+            let plan = guard
+                .restore_plans
+                .get(&plan_id)
+                .ok_or_else(|| "restore plan not found".to_owned())?;
+            if !plan.confirmed {
+                return Err("restore plan must be confirmed before execution".into());
+            }
+            let archive_path = guard
+                .backups
+                .get(&plan.backup_id)
+                .and_then(|b| b.archive_path.clone());
+            (plan.backup_id, plan.instance_id, archive_path)
+        };
+
+        if let (Some(root), Some(archive)) = (data_root, archive_path) {
+            let target_dir = root.join("instances").join(instance_id.to_string());
+            extract_tar_gz_safely(Path::new(&archive), &target_dir)?;
+            let _ = backup_id;
+        }
+
         let mut guard = self.inner.lock().expect("mutex poisoned");
         let plan = guard
             .restore_plans
             .get_mut(&plan_id)
-            .ok_or("restore plan not found")?;
-        if !plan.confirmed {
-            return Err("restore plan must be confirmed before execution");
-        }
+            .ok_or_else(|| "restore plan not found".to_owned())?;
         plan.executed = true;
         Ok(plan.clone())
     }
@@ -330,7 +578,8 @@ impl WorkflowStore {
         cron: String,
         action: String,
         enabled: bool,
-    ) -> ScheduleRecord {
+    ) -> Result<ScheduleRecord, String> {
+        CronExpr::parse(&cron)?;
         let rec = ScheduleRecord {
             id: Uuid::new_v4(),
             instance_id,
@@ -346,7 +595,7 @@ impl WorkflowStore {
             .expect("mutex poisoned")
             .schedules
             .insert(rec.id, rec.clone());
-        rec
+        Ok(rec)
     }
 
     pub fn update_schedule(
@@ -355,9 +604,14 @@ impl WorkflowStore {
         name: Option<String>,
         cron: Option<String>,
         action: Option<String>,
-    ) -> Option<ScheduleRecord> {
+    ) -> Result<Option<ScheduleRecord>, String> {
+        if let Some(ref c) = cron {
+            CronExpr::parse(c)?;
+        }
         let mut guard = self.inner.lock().expect("mutex poisoned");
-        let rec = guard.schedules.get_mut(&id)?;
+        let Some(rec) = guard.schedules.get_mut(&id) else {
+            return Ok(None);
+        };
         if let Some(n) = name {
             rec.name = n;
         }
@@ -368,7 +622,7 @@ impl WorkflowStore {
             rec.action = a;
         }
         rec.updated_at_ms = now_ms();
-        Some(rec.clone())
+        Ok(Some(rec.clone()))
     }
 
     pub fn enable_schedule(&self, id: Uuid, enabled: bool) -> Option<ScheduleRecord> {
@@ -395,6 +649,30 @@ impl WorkflowStore {
         Some(rec.clone())
     }
 
+    /// Return schedules that match the current UTC minute and have not yet run in this minute.
+    pub fn take_due_schedules(&self, now_ms_val: i64) -> Vec<ScheduleRecord> {
+        let current_minute = now_ms_val.div_euclid(60_000);
+        let mut guard = self.inner.lock().expect("mutex poisoned");
+        let mut due = Vec::new();
+        for rec in guard.schedules.values_mut() {
+            if !rec.enabled {
+                continue;
+            }
+            let last_min = rec.last_triggered_at_ms.map(|t| t.div_euclid(60_000));
+            if last_min == Some(current_minute) {
+                continue;
+            }
+            if let Ok(expr) = CronExpr::parse(&rec.cron)
+                && expr.matches_ms(now_ms_val)
+            {
+                rec.last_triggered_at_ms = Some(now_ms_val);
+                rec.updated_at_ms = now_ms_val;
+                due.push(rec.clone());
+            }
+        }
+        due
+    }
+
     // --- Automation ---
     pub fn get_automation(&self, id: Uuid) -> Option<AutomationRule> {
         self.inner
@@ -405,9 +683,27 @@ impl WorkflowStore {
             .cloned()
     }
 
+    pub fn list_automations(&self) -> Vec<AutomationRule> {
+        let mut items: Vec<_> = self
+            .inner
+            .lock()
+            .expect("mutex poisoned")
+            .automations
+            .values()
+            .cloned()
+            .collect();
+        items.sort_by_key(|a| a.id);
+        items
+    }
+
     pub fn validate_automation(definition: &Value) -> Result<(), &'static str> {
-        if !definition.is_object() {
+        let Some(obj) = definition.as_object() else {
             return Err("automation definition must be a JSON object");
+        };
+        if let Some(actions) = obj.get("actions")
+            && !actions.is_array()
+        {
+            return Err("automation 'actions' must be an array");
         }
         Ok(())
     }
@@ -482,10 +778,137 @@ impl WorkflowStore {
     }
 
     pub fn test_summary(definition: &Value) -> Value {
+        let valid = Self::validate_automation(definition).is_ok();
+        let actions = definition
+            .get("actions")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        let action_count = actions.as_array().map_or(0, Vec::len);
         json!({
-            "valid": definition.is_object(),
-            "matched": definition.is_object(),
-            "actions_preview": definition.get("actions").cloned().unwrap_or_else(|| json!([])),
+            "valid": valid,
+            "matched": valid && action_count > 0,
+            "action_count": action_count,
+            "actions_preview": actions,
         })
+    }
+}
+
+enum DownloadErr {
+    Cancelled,
+    Failed(String),
+}
+
+async fn run_streaming_download(
+    store: &WorkflowStore,
+    task_id: Uuid,
+    url: &str,
+    target: &Path,
+    cancel: &CancellationToken,
+) -> Result<(), DownloadErr> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| DownloadErr::Failed(e.to_string()))?;
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| DownloadErr::Failed(e.to_string()))?;
+    let resp = tokio::select! {
+        () = cancel.cancelled() => return Err(DownloadErr::Cancelled),
+        r = client.get(url).send() => r.map_err(|e| DownloadErr::Failed(e.to_string()))?,
+    };
+    if !resp.status().is_success() {
+        return Err(DownloadErr::Failed(format!("HTTP {}", resp.status())));
+    }
+    let total = resp.content_length();
+    let mut file = tokio::fs::File::create(target)
+        .await
+        .map_err(|e| DownloadErr::Failed(e.to_string()))?;
+    let mut downloaded = 0u64;
+    let mut stream = resp.bytes_stream();
+
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return Err(DownloadErr::Cancelled),
+            chunk = stream.next() => {
+                match chunk {
+                    Some(Ok(bytes)) => {
+                        file.write_all(&bytes)
+                            .await
+                            .map_err(|e| DownloadErr::Failed(e.to_string()))?;
+                        downloaded += bytes.len() as u64;
+                        store.record_download_progress(task_id, downloaded, total);
+                    }
+                    Some(Err(err)) => return Err(DownloadErr::Failed(err.to_string())),
+                    None => break,
+                }
+            }
+        }
+    }
+    file.flush()
+        .await
+        .map_err(|e| DownloadErr::Failed(e.to_string()))?;
+    Ok(())
+}
+
+/// Extract a `.tar.gz` archive into `dest`, rejecting any path traversal or absolute entry (Tar-Slip protection).
+fn extract_tar_gz_safely(archive_path: &Path, dest: &Path) -> Result<(), String> {
+    fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let file = File::open(archive_path).map_err(|e| e.to_string())?;
+    let dec = GzDecoder::new(file);
+    let mut archive = Archive::new(dec);
+    for entry in archive.entries().map_err(|e| e.to_string())? {
+        let mut entry = entry.map_err(|e| e.to_string())?;
+        let path: PathBuf = entry.path().map_err(|e| e.to_string())?.into_owned();
+        if path.is_absolute()
+            || path.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(format!(
+                "rejected unsafe archive entry path: {}",
+                path.display()
+            ));
+        }
+        entry.unpack(dest.join(path)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_real_tar_gz_backup_and_restores_after_confirm() {
+        let root = std::env::temp_dir().join(format!("mcsl_backup_test_{}", Uuid::new_v4()));
+        let inst_id = Uuid::new_v4();
+        let inst_dir = root.join("instances").join(inst_id.to_string());
+        fs::create_dir_all(&inst_dir).unwrap();
+        let world_file = inst_dir.join("server.properties");
+        fs::write(&world_file, "motd=original\n").unwrap();
+
+        let store = WorkflowStore::new();
+        let backup = store
+            .create_backup(inst_id, "test-bk".into(), Some(&root))
+            .unwrap();
+        assert!(backup.size_bytes > 0);
+        let archive_path = PathBuf::from(backup.archive_path.as_ref().unwrap());
+        assert!(archive_path.exists());
+
+        // Overwrite file, then restore.
+        fs::write(&world_file, "motd=modified\n").unwrap();
+        let plan = store.plan_restore(backup.id).unwrap();
+        assert!(store.execute_restore(plan.id, Some(&root)).is_err());
+        store.confirm_restore(plan.id, &plan.confirm_token).unwrap();
+        store.execute_restore(plan.id, Some(&root)).unwrap();
+        assert_eq!(fs::read_to_string(&world_file).unwrap(), "motd=original\n");
+
+        // Delete removes the archive on disk too.
+        store.delete_backup(backup.id).unwrap();
+        assert!(!archive_path.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 }

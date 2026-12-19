@@ -1,6 +1,6 @@
 //! Axum HTTP metadata endpoints and `/api/v2` WebSocket transport for `mcsl-daemon`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -81,9 +81,28 @@ async fn ws_upgrade(
 
 async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>, ctx: ConnectionContext) {
     let (tx, mut rx) = channel(LaneCapacities::default());
+    let mut event_rx = state.events.subscribe();
+    let mut socket_subs: HashSet<String> = HashSet::new();
 
     loop {
         tokio::select! {
+            maybe_ev = event_rx.recv() => {
+                match maybe_ev {
+                    Ok(ev) => {
+                        if socket_subs.contains(&ev.method)
+                            && (ctx.allows(&ev.method) || ctx.allows("mcsl.event.subscribe"))
+                            && let Ok(text) = serde_json::to_string(&ev)
+                            && tx.try_send(Lane::P1, OutboundFrame::Text(text)).is_err()
+                        {
+                            warn!("dropping event push on /api/v2 due to P1 backpressure");
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        debug!(skipped, "event broadcast receiver lagged; client should replay");
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
             maybe_out = rx.recv() => {
                 match maybe_out {
                     Some(OutboundFrame::Text(text)) => {
@@ -103,6 +122,20 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<DaemonState>, ctx: Conn
                 match maybe_in {
                     Some(Ok(Message::Text(text))) => {
                         let outcome = dispatch_text_with_context(&state, &text, &ctx);
+                        if let Ok(req_val) = serde_json::from_str::<serde_json::Value>(&text)
+                            && let Some(method) = req_val.get("method").and_then(|v| v.as_str())
+                            && let Some(ev_name) = req_val
+                                .get("params")
+                                .and_then(|p| p.get("event"))
+                                .and_then(|e| e.as_str())
+                            && outcome.response.contains("\"result\"")
+                        {
+                            if method == "mcsl.event.subscribe" {
+                                socket_subs.insert(ev_name.to_owned());
+                            } else if method == "mcsl.event.unsubscribe" {
+                                socket_subs.remove(ev_name);
+                            }
+                        }
                         if tx.try_send(Lane::P0, OutboundFrame::Text(outcome.response)).is_err() {
                             warn!("closing slow /api/v2 WebSocket client due to P0 backpressure");
                             break;

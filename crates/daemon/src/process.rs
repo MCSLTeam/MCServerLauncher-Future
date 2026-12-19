@@ -1,14 +1,14 @@
-//! Cross-platform asynchronous process supervision, bounded log ring buffer,
-//! and connection-scoped console session manager for `mcsl-daemon`.
+//! Cross-platform PTY process supervision powered by `portable-pty`,
+//! bounded log ring buffer, and connection-scoped console session manager for `mcsl-daemon`.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use mcsl_core::domain::ObservedProcessState;
 use mcsl_protocol::event::{EventKind, WireField};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -40,8 +40,9 @@ pub struct ConsoleSession {
 struct ManagedProcess {
     pid: Option<u32>,
     observed_state: ObservedProcessState,
-    child: Option<Child>,
-    stdin: Option<ChildStdin>,
+    child: Option<Box<dyn Child + Send + Sync>>,
+    master: Option<Box<dyn MasterPty + Send>>,
+    writer: Option<Box<dyn Write + Send>>,
     logs: Arc<Mutex<VecDeque<String>>>,
     exit_code: Option<i32>,
 }
@@ -70,7 +71,7 @@ pub enum ProcessError {
     Io(String),
 }
 
-/// Manages supervised child processes, log streaming, and console sessions.
+/// Manages supervised child processes on real PTYs, log streaming, and console sessions.
 pub struct ProcessManager {
     processes: Mutex<HashMap<Uuid, ManagedProcess>>,
     sessions: Mutex<HashMap<Uuid, ConsoleSession>>,
@@ -100,14 +101,15 @@ impl ProcessManager {
                 pid: Some(pid),
                 observed_state: ObservedProcessState::OrphanedLogOnly,
                 child: None,
-                stdin: None,
+                master: None,
+                writer: None,
                 logs,
                 exit_code: None,
             },
         );
     }
 
-    /// Spawn a child process with piped stdin/stdout/stderr and attach a log reader thread.
+    /// Spawn a child process inside a native PTY and attach a log reader thread publishing `mcsl.event.instance.log`.
     pub fn start(
         &self,
         instance_id: Uuid,
@@ -128,63 +130,63 @@ impl ProcessManager {
             return Err(ProcessError::AlreadyRunning);
         }
 
-        let mut cmd = Command::new(program);
-        cmd.args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(dir) = cwd {
-            cmd.current_dir(dir);
-        }
-
-        let mut child = cmd
-            .spawn()
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
             .map_err(|err| ProcessError::SpawnFailed(err.to_string()))?;
-        let pid = child.id();
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+
+        let mut cmd = CommandBuilder::new(program);
+        for arg in args {
+            cmd.arg(arg);
+        }
+        if let Some(dir) = cwd {
+            cmd.cwd(dir);
+        }
+
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|err| ProcessError::SpawnFailed(err.to_string()))?;
+        drop(pair.slave);
+
+        let pid = child.process_id();
+        let reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|err| ProcessError::Io(err.to_string()))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|err| ProcessError::Io(err.to_string()))?;
+
         let logs = Arc::new(Mutex::new(VecDeque::new()));
-
-        if let Some(out) = stdout {
-            let logs_clone = Arc::clone(&logs);
-            let events_clone = Arc::clone(&self.events);
-            thread::spawn(move || {
-                let reader = BufReader::new(out);
-                for line in reader.lines().map_while(Result::ok) {
-                    push_log(&logs_clone, &line);
-                    events_clone.publish(
-                        EventKind::InstanceLog,
-                        now_ms_fn(),
-                        WireField::Present(json!({ "instance_id": instance_id })),
-                        WireField::Present(json!({ "log": line })),
-                    );
-                }
-            });
-        }
-
-        if let Some(err_stream) = stderr {
-            let logs_clone = Arc::clone(&logs);
-            let events_clone = Arc::clone(&self.events);
-            thread::spawn(move || {
-                let reader = BufReader::new(err_stream);
-                for line in reader.lines().map_while(Result::ok) {
-                    push_log(&logs_clone, &line);
-                    events_clone.publish(
-                        EventKind::InstanceLog,
-                        now_ms_fn(),
-                        WireField::Present(json!({ "instance_id": instance_id })),
-                        WireField::Present(json!({ "log": line })),
-                    );
-                }
-            });
-        }
+        let logs_clone = Arc::clone(&logs);
+        let events_clone = Arc::clone(&self.events);
+        thread::spawn(move || {
+            let buf = BufReader::new(reader);
+            for raw in buf.lines().map_while(Result::ok) {
+                let line = raw.trim_end_matches('\r').to_owned();
+                push_log(&logs_clone, &line);
+                events_clone.publish(
+                    EventKind::InstanceLog,
+                    now_ms_fn(),
+                    WireField::Present(json!({ "instance_id": instance_id })),
+                    WireField::Present(json!({ "log": line })),
+                );
+            }
+        });
 
         let proc_entry = ManagedProcess {
-            pid: Some(pid),
+            pid,
             observed_state: ObservedProcessState::Running,
             child: Some(child),
-            stdin,
+            master: Some(pair.master),
+            writer: Some(writer),
             logs,
             exit_code: None,
         };
@@ -210,13 +212,14 @@ impl ProcessManager {
         if let Some(child) = entry.child.as_mut()
             && let Ok(Some(exit)) = child.try_wait()
         {
-            entry.exit_code = exit.code();
+            entry.exit_code = Some(exit.exit_code() as i32);
             entry.observed_state = if exit.success() {
                 ObservedProcessState::Stopped
             } else {
                 ObservedProcessState::Crashed
             };
-            entry.stdin = None;
+            entry.writer = None;
+            entry.master = None;
             entry.child = None;
             entry.pid = None;
         }
@@ -231,9 +234,12 @@ impl ProcessManager {
         };
         if let Some(mut child) = entry.child.take() {
             let _ = child.kill();
-            let _ = child.wait();
+            if let Ok(exit) = child.wait() {
+                entry.exit_code = Some(exit.exit_code() as i32);
+            }
         }
-        entry.stdin = None;
+        entry.writer = None;
+        entry.master = None;
         entry.pid = None;
         entry.observed_state = ObservedProcessState::Stopped;
         let snap = entry.snapshot(instance_id);
@@ -246,13 +252,28 @@ impl ProcessManager {
         Ok(snap)
     }
 
-    /// Gracefully stop a process (writes `stop\n` if attachable, then terminates if needed).
+    /// Gracefully stop a process (writes `stop\n` if attachable, then terminates).
     pub fn stop(&self, instance_id: Uuid) -> Result<ProcessSnapshot, ProcessError> {
         let _ = self.send_command(instance_id, "stop");
         self.halt(instance_id)
     }
 
-    /// Send a command line to the process stdin; rejects `OrphanedLogOnly` with `ConsoleNotAttachable`.
+    /// Gracefully terminate all running supervised processes during daemon shutdown.
+    pub fn shutdown_all(&self) {
+        let ids: Vec<Uuid> = {
+            let guard = self.processes.lock().expect("mutex poisoned");
+            guard
+                .iter()
+                .filter(|(_, p)| p.child.is_some())
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        for id in ids {
+            let _ = self.stop(id);
+        }
+    }
+
+    /// Send a command line to the process PTY; rejects `OrphanedLogOnly` with `ConsoleNotAttachable`.
     pub fn send_command(&self, instance_id: Uuid, command: &str) -> Result<(), ProcessError> {
         let mut guard = self.processes.lock().expect("mutex poisoned");
         let Some(entry) = guard.get_mut(&instance_id) else {
@@ -261,11 +282,13 @@ impl ProcessManager {
         if entry.observed_state.is_log_only_after_restart() {
             return Err(ProcessError::ConsoleNotAttachable);
         }
-        let Some(stdin) = entry.stdin.as_mut() else {
+        let Some(writer) = entry.writer.as_mut() else {
             return Err(ProcessError::ConsoleNotAttachable);
         };
-        writeln!(stdin, "{command}").map_err(|e| ProcessError::Io(e.to_string()))?;
-        stdin.flush().map_err(|e| ProcessError::Io(e.to_string()))?;
+        writeln!(writer, "{command}").map_err(|e| ProcessError::Io(e.to_string()))?;
+        writer
+            .flush()
+            .map_err(|e| ProcessError::Io(e.to_string()))?;
         Ok(())
     }
 
@@ -292,11 +315,27 @@ impl ProcessManager {
         if snap.log_only_after_restart || !snap.console_attachable {
             return Err(ProcessError::ConsoleNotAttachable);
         }
+        let cols = cols.max(1);
+        let rows = rows.max(1);
+        if let Some(entry) = self
+            .processes
+            .lock()
+            .expect("mutex poisoned")
+            .get(&instance_id)
+            && let Some(master) = &entry.master
+        {
+            let _ = master.resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            });
+        }
         let session = ConsoleSession {
             session_id: Uuid::new_v4(),
             instance_id,
-            cols: cols.max(1),
-            rows: rows.max(1),
+            cols,
+            rows,
         };
         self.sessions
             .lock()
@@ -305,20 +344,46 @@ impl ProcessManager {
         Ok(session)
     }
 
-    /// Resize an active console session.
+    /// Resize an active console session and propagate the new size to the real PTY.
     pub fn resize_console(
         &self,
         session_id: Uuid,
         cols: u16,
         rows: u16,
     ) -> Result<ConsoleSession, ProcessError> {
-        let mut guard = self.sessions.lock().expect("mutex poisoned");
-        let session = guard
-            .get_mut(&session_id)
-            .ok_or(ProcessError::SessionNotFound)?;
-        session.cols = cols.max(1);
-        session.rows = rows.max(1);
-        Ok(session.clone())
+        let cols = cols.max(1);
+        let rows = rows.max(1);
+        let instance_id = {
+            let mut guard = self.sessions.lock().expect("mutex poisoned");
+            let session = guard
+                .get_mut(&session_id)
+                .ok_or(ProcessError::SessionNotFound)?;
+            session.cols = cols;
+            session.rows = rows;
+            session.instance_id
+        };
+        if let Some(entry) = self
+            .processes
+            .lock()
+            .expect("mutex poisoned")
+            .get(&instance_id)
+            && let Some(master) = &entry.master
+        {
+            master
+                .resize(PtySize {
+                    rows,
+                    cols,
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| ProcessError::Io(e.to_string()))?;
+        }
+        self.sessions
+            .lock()
+            .expect("mutex poisoned")
+            .get(&session_id)
+            .cloned()
+            .ok_or(ProcessError::SessionNotFound)
     }
 
     /// Close an active console session.
@@ -386,9 +451,12 @@ mod tests {
         assert_eq!((resized.cols, resized.rows), (120, 40));
 
         mgr.send_command(id, "hello-pty").unwrap();
-        thread::sleep(Duration::from_millis(80));
+        thread::sleep(Duration::from_millis(120));
         let logs = mgr.get_logs(id, 10);
-        assert!(logs.iter().any(|l| l == "hello-pty"), "logs were: {logs:?}");
+        assert!(
+            logs.iter().any(|l| l.contains("hello-pty")),
+            "logs were: {logs:?}"
+        );
 
         assert!(mgr.close_console(session.session_id));
         let halted = mgr.halt(id).unwrap();

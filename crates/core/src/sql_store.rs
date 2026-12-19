@@ -606,7 +606,22 @@ impl SqliteStore {
             .enable_all()
             .build()
             .map_err(|e| sea_orm::DbErr::Custom(e.to_string()))?;
-        let inner = rt.block_on(SeaOrmStore::connect(database_url))?;
+        let inner = if tokio::runtime::Handle::try_current().is_ok() {
+            let url = database_url.to_owned();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            std::thread::spawn(move || {
+                let helper_rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| sea_orm::DbErr::Custom(e.to_string()));
+                let res = helper_rt.and_then(|r| r.block_on(SeaOrmStore::connect(&url)));
+                let _ = tx.send(res);
+            });
+            rx.recv()
+                .map_err(|e| sea_orm::DbErr::Custom(e.to_string()))??
+        } else {
+            rt.block_on(SeaOrmStore::connect(database_url))?
+        };
         Ok(Self { rt, inner })
     }
 

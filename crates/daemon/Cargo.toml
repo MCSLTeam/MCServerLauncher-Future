@@ -7,11 +7,18 @@ license.workspace = true
 
 [dependencies]
 axum.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
 mcsl-core.workspace = true
 mcsl-plugin-sdk.workspace = true
 mcsl-protocol.workspace = true
+portable-pty.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sysinfo.workspace = true
+tar.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true

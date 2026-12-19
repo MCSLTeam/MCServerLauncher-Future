@@ -1,13 +1,13 @@
 //! MFP v2 JSON-RPC 2.0 dispatcher backed by `mcsl-core` repositories.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mcsl_core::domain::{DesiredState, InstanceRecord, OperationStatus, RuntimeKind};
 use mcsl_core::repository::{
-    InMemoryStore, InstanceRepository, LeaseLockRepository, OperationRepository, RepositoryError,
+    DaemonStore, InMemoryStore, InstanceRepository, OperationRepository, RepositoryError,
 };
 use mcsl_core::scoped_fs::{ScopedFs, ScopedFsError};
 use mcsl_plugin_sdk::{ProviderKind, RegistryEntry};
@@ -24,6 +24,8 @@ use uuid::Uuid;
 use crate::auth::AuthManager;
 use crate::events::{EventHub, parse_cursor};
 use crate::file_session::FileSessionManager;
+use crate::monitor::SystemMonitor;
+use crate::plugin_host::PluginHost;
 use crate::process::{ProcessError, ProcessManager};
 use crate::services::{
     AuditLog, ExtensionRegistry, HOOK_POINTS, InstanceMetaStore, RuntimeManager,
@@ -86,7 +88,7 @@ impl ConnectionContext {
 pub struct DaemonState {
     pub node_id: Uuid,
     pub start_timestamp_ms: i64,
-    pub store: Arc<InMemoryStore>,
+    pub store: Arc<dyn DaemonStore>,
     pub events: Arc<EventHub>,
     pub uploads: Arc<FileSessionManager>,
     pub processes: Arc<ProcessManager>,
@@ -97,9 +99,13 @@ pub struct DaemonState {
     pub extensions: Arc<ExtensionRegistry>,
     pub workflows: Arc<WorkflowStore>,
     pub instance_meta: Arc<InstanceMetaStore>,
+    pub monitor: Arc<SystemMonitor>,
+    pub plugins: Arc<PluginHost>,
+    pub shutdown_tx: Arc<tokio::sync::watch::Sender<bool>>,
     pub subscriptions: Arc<std::sync::Mutex<SubscriptionLedger>>,
     pub require_auth: bool,
     pub data_fs: Option<ScopedFs>,
+    pub data_root: Option<PathBuf>,
 }
 
 impl Default for DaemonState {
@@ -112,6 +118,7 @@ impl DaemonState {
     pub fn new() -> Self {
         let events = Arc::new(EventHub::default());
         let processes = Arc::new(ProcessManager::new(Arc::clone(&events)));
+        let (shutdown_tx, _) = tokio::sync::watch::channel(false);
         Self {
             node_id: Uuid::new_v4(),
             start_timestamp_ms: now_ms(),
@@ -126,14 +133,45 @@ impl DaemonState {
             extensions: Arc::new(ExtensionRegistry::new()),
             workflows: Arc::new(WorkflowStore::new()),
             instance_meta: Arc::new(InstanceMetaStore::new()),
+            monitor: Arc::new(SystemMonitor::default()),
+            plugins: Arc::new(PluginHost::new()),
+            shutdown_tx: Arc::new(shutdown_tx),
             subscriptions: Arc::new(std::sync::Mutex::new(SubscriptionLedger::new())),
             require_auth: false,
             data_fs: None,
+            data_root: None,
+        }
+    }
+
+    /// Replace the backing store (e.g. with SQLite `SqliteStore`).
+    pub fn with_store(mut self, store: Arc<dyn DaemonStore>) -> Self {
+        self.store = store;
+        self
+    }
+
+    /// Load persisted workflows and webhooks from the backing store KV table.
+    pub fn load_persisted_state(self) -> Self {
+        self.workflows.load_from_store(self.store.as_ref());
+        if let Some(raw) = self.store.get_kv("webhooks") {
+            self.webhooks.load_json(&raw);
+        }
+        self
+    }
+
+    /// Resolve when `mcsl.daemon.shutdown.request` (or another caller) triggers shutdown.
+    pub async fn wait_for_shutdown(&self) {
+        let mut rx = self.shutdown_tx.subscribe();
+        while !*rx.borrow() {
+            if rx.changed().await.is_err() {
+                break;
+            }
         }
     }
 
     pub fn with_data_root(mut self, root: impl AsRef<Path>) -> Result<Self, ScopedFsError> {
-        self.data_fs = Some(ScopedFs::new(root)?);
+        let root_path = root.as_ref().to_path_buf();
+        self.data_fs = Some(ScopedFs::new(&root_path)?);
+        self.data_root = Some(root_path);
         Ok(self)
     }
 
@@ -150,6 +188,99 @@ impl DaemonState {
             .register_token(token, vec!["*".to_owned()], i64::MAX / 2);
         self
     }
+}
+
+/// Spawn background cron scheduling and system monitoring loops tied to `state.shutdown_tx`.
+pub fn spawn_background_tasks(state: Arc<DaemonState>) {
+    let mut rx_cron = state.shutdown_tx.subscribe();
+    let cron_state = Arc::clone(&state);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(15));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = rx_cron.changed() => {
+                    if *rx_cron.borrow() {
+                        break;
+                    }
+                }
+                _ = ticker.tick() => {
+                    let ts = now_ms();
+                    let due = cron_state.workflows.take_due_schedules(ts);
+                    if !due.is_empty() {
+                        for sched in due {
+                            execute_schedule_action(&cron_state, &sched.action, sched.instance_id, &sched.name);
+                        }
+                        cron_state.workflows.save_to_store(cron_state.store.as_ref());
+                    }
+                }
+            }
+        }
+    });
+
+    let mut rx_mon = state.shutdown_tx.subscribe();
+    let mon_state = Arc::clone(&state);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(5));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = rx_mon.changed() => {
+                    if *rx_mon.borrow() {
+                        break;
+                    }
+                }
+                _ = ticker.tick() => {
+                    let ts = now_ms();
+                    let uptime = (ts - mon_state.start_timestamp_ms).max(0);
+                    let count = InstanceRepository::list(mon_state.store.as_ref()).len();
+                    let _ = mon_state.monitor.sample(ts, uptime, count);
+                }
+            }
+        }
+    });
+}
+
+fn execute_schedule_action(
+    state: &DaemonState,
+    action: &str,
+    instance_id: Option<Uuid>,
+    name: &str,
+) {
+    match action {
+        "backup" => {
+            if let Some(inst_id) = instance_id
+                && let Ok(backup) = state.workflows.create_backup(
+                    inst_id,
+                    format!("scheduled:{name}"),
+                    state.data_root.as_deref(),
+                )
+            {
+                state.webhooks.dispatch_event(
+                    "backup.completed",
+                    json!({ "backup_id": backup.id, "instance_id": inst_id, "source": "schedule" }),
+                );
+            }
+        }
+        "stop" => {
+            if let Some(inst_id) = instance_id {
+                let _ = state.processes.stop(inst_id);
+            }
+        }
+        "halt" => {
+            if let Some(inst_id) = instance_id {
+                let _ = state.processes.halt(inst_id);
+            }
+        }
+        _ => {}
+    }
+    state.audit.record(
+        now_ms(),
+        "scheduler",
+        format!("schedule.action.{action}"),
+        instance_id.map(|u| u.to_string()),
+        json!({ "name": name }),
+    );
 }
 
 fn error_json(
@@ -429,6 +560,7 @@ fn dispatch_request_inner(
                 None,
                 json!({}),
             );
+            let _ = state.shutdown_tx.send(true);
             ok_json(id, json!({ "accepted": true }))
         }
         "mcsl.event.subscribe" => {
@@ -953,9 +1085,20 @@ fn dispatch_request_inner(
                     );
                 }
             };
-            let destination =
-                get_string(params, "destination").unwrap_or_else(|_| "downloads".into());
+            let destination = get_string(params, "destination")
+                .unwrap_or_else(|_| "downloads/artifact.bin".into());
+            if let Some(fs_root) = state.data_fs.as_ref()
+                && let Err(err) = fs_root.resolve(&destination)
+            {
+                return map_fs_error(id, err);
+            }
             let task = state.workflows.create_download(url, destination);
+            state.workflows.save_to_store(state.store.as_ref());
+            if let Some(fs_root) = state.data_fs.clone() {
+                state
+                    .workflows
+                    .spawn_download(task.clone(), fs_root, Arc::clone(&state.store));
+            }
             ok_json(id, json!({ "download": task }))
         }
         "mcsl.download.cancel" => {
@@ -972,7 +1115,10 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.cancel_download(tid) {
-                Some(task) => ok_json(id, json!({ "download": task })),
+                Some(task) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "download": task }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -996,7 +1142,17 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.retry_download(tid) {
-                Some(task) => ok_json(id, json!({ "download": task })),
+                Some(task) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    if let Some(fs_root) = state.data_fs.clone() {
+                        state.workflows.spawn_download(
+                            task.clone(),
+                            fs_root,
+                            Arc::clone(&state.store),
+                        );
+                    }
+                    ok_json(id, json!({ "download": task }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1009,7 +1165,13 @@ fn dispatch_request_inner(
         "mcsl.provisioning.resolve" => {
             let source = get_string(params, "source").unwrap_or_else(|_| "fastmirror".into());
             let version = get_string(params, "version").unwrap_or_else(|_| "latest".into());
-            let plan = state.workflows.resolve_provisioning(source, version);
+            let download_url = get_string(params, "download_url").ok();
+            let destination = get_string(params, "destination").ok();
+            let plan =
+                state
+                    .workflows
+                    .resolve_provisioning(source, version, download_url, destination);
+            state.workflows.save_to_store(state.store.as_ref());
             ok_json(id, json!({ "plan": plan }))
         }
         "mcsl.provisioning.get" => {
@@ -1049,7 +1211,11 @@ fn dispatch_request_inner(
                     );
                 }
             };
-            match state.workflows.execute_provisioning(pid) {
+            match state.workflows.execute_provisioning(
+                pid,
+                state.data_fs.as_ref(),
+                Arc::clone(&state.store),
+            ) {
                 Some(plan) => ok_json(id, json!({ "plan": plan })),
                 None => error_json(
                     Some(id),
@@ -1084,8 +1250,30 @@ fn dispatch_request_inner(
                 }
             };
             let label = get_string(params, "label").unwrap_or_else(|_| "manual".into());
-            let backup = state.workflows.create_backup(instance_id, label);
-            ok_json(id, json!({ "backup": backup }))
+            match state
+                .workflows
+                .create_backup(instance_id, label, state.data_root.as_deref())
+            {
+                Ok(backup) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    state.webhooks.dispatch_event(
+                        "backup.completed",
+                        json!({
+                            "backup_id": backup.id,
+                            "instance_id": backup.instance_id,
+                            "size_bytes": backup.size_bytes,
+                        }),
+                    );
+                    ok_json(id, json!({ "backup": backup }))
+                }
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INTERNAL_ERROR,
+                    msg,
+                    DaemonErrorKind::Internal,
+                    "BACKUP_FAILED",
+                ),
+            }
         }
         "mcsl.backup.delete" => {
             let bid = match get_uuid(params, "id") {
@@ -1101,7 +1289,10 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.delete_backup(bid) {
-                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                Some(removed) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "id": removed.id, "deleted": true }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1121,6 +1312,7 @@ fn dispatch_request_inner(
                 .and_then(Value::as_u64)
                 .unwrap_or(5) as usize;
             let removed = state.workflows.prune_backups(instance_id, keep);
+            state.workflows.save_to_store(state.store.as_ref());
             ok_json(id, json!({ "removed": removed }))
         }
         "mcsl.backup.restore.plan" => {
@@ -1196,8 +1388,14 @@ fn dispatch_request_inner(
                     );
                 }
             };
-            match state.workflows.execute_restore(pid) {
-                Ok(plan) => ok_json(id, json!({ "plan": plan })),
+            match state
+                .workflows
+                .execute_restore(pid, state.data_root.as_deref())
+            {
+                Ok(plan) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "plan": plan }))
+                }
                 Err(msg) => error_json(
                     Some(id),
                     error_code::INVALID_PARAMS,
@@ -1275,10 +1473,22 @@ fn dispatch_request_inner(
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            let rec = state
+            match state
                 .workflows
-                .create_schedule(instance_id, name, cron, action, enabled);
-            ok_json(id, json!({ "schedule": rec }))
+                .create_schedule(instance_id, name, cron, action, enabled)
+            {
+                Ok(rec) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "schedule": rec }))
+                }
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Validation,
+                    "INVALID_CRON",
+                ),
+            }
         }
         "mcsl.schedule.update" => {
             let sid = match get_uuid(params, "id") {
@@ -1297,13 +1507,23 @@ fn dispatch_request_inner(
             let cron = get_string(params, "cron").ok();
             let action = get_string(params, "action").ok();
             match state.workflows.update_schedule(sid, name, cron, action) {
-                Some(rec) => ok_json(id, json!({ "schedule": rec })),
-                None => error_json(
+                Ok(Some(rec)) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "schedule": rec }))
+                }
+                Ok(None) => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
                     "schedule not found",
                     DaemonErrorKind::NotFound,
                     "NOT_FOUND",
+                ),
+                Err(msg) => error_json(
+                    Some(id),
+                    error_code::INVALID_PARAMS,
+                    msg,
+                    DaemonErrorKind::Validation,
+                    "INVALID_CRON",
                 ),
             }
         }
@@ -1325,7 +1545,10 @@ fn dispatch_request_inner(
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             match state.workflows.enable_schedule(sid, enabled) {
-                Some(rec) => ok_json(id, json!({ "schedule": rec })),
+                Some(rec) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "schedule": rec }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1349,7 +1572,10 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.delete_schedule(sid) {
-                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                Some(removed) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "id": removed.id, "deleted": true }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1373,7 +1599,11 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.trigger_schedule(sid) {
-                Some(rec) => ok_json(id, json!({ "schedule": rec, "triggered": true })),
+                Some(rec) => {
+                    execute_schedule_action(state, &rec.action, rec.instance_id, &rec.name);
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "schedule": rec, "triggered": true }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1453,6 +1683,7 @@ fn dispatch_request_inner(
                     .workflows
                     .apply_automation(aid, instance_id, name, definition, enabled);
             let intent = state.workflows.create_intent(rule.id);
+            state.workflows.save_to_store(state.store.as_ref());
             ok_json(id, json!({ "automation": rule, "intent": intent }))
         }
         "mcsl.automation.enable" => {
@@ -1473,7 +1704,10 @@ fn dispatch_request_inner(
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
             match state.workflows.enable_automation(aid, enabled) {
-                Some(rule) => ok_json(id, json!({ "automation": rule })),
+                Some(rule) => {
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "automation": rule }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1533,7 +1767,19 @@ fn dispatch_request_inner(
                 }
             };
             match state.workflows.execute_intent(iid) {
-                Ok(intent) => ok_json(id, json!({ "intent": intent })),
+                Ok(intent) => {
+                    if let Some(rule) = state.workflows.get_automation(intent.rule_id) {
+                        if let Some(actions) =
+                            rule.definition.get("actions").and_then(Value::as_array)
+                        {
+                            for act in actions.iter().filter_map(Value::as_str) {
+                                execute_schedule_action(state, act, rule.instance_id, &rule.name);
+                            }
+                        }
+                    }
+                    state.workflows.save_to_store(state.store.as_ref());
+                    ok_json(id, json!({ "intent": intent }))
+                }
                 Err(msg) => error_json(
                     Some(id),
                     error_code::INVALID_PARAMS,
@@ -1583,6 +1829,9 @@ fn dispatch_request_inner(
                 events,
                 enabled,
             });
+            let _ = state
+                .store
+                .set_kv("webhooks", &state.webhooks.export_json());
             ok_json(id, json!({ "webhook": saved }))
         }
         "mcsl.webhook.delete" => {
@@ -1599,7 +1848,12 @@ fn dispatch_request_inner(
                 }
             };
             match state.webhooks.delete(wid) {
-                Some(removed) => ok_json(id, json!({ "id": removed.id, "deleted": true })),
+                Some(removed) => {
+                    let _ = state
+                        .store
+                        .set_kv("webhooks", &state.webhooks.export_json());
+                    ok_json(id, json!({ "id": removed.id, "deleted": true }))
+                }
                 None => error_json(
                     Some(id),
                     error_code::NOT_FOUND,
@@ -1620,29 +1874,26 @@ fn dispatch_request_inner(
         }
         "mcsl.monitoring.current.get" => {
             let ts = now_ms();
-            ok_json(
-                id,
-                json!({
-                    "timestamp": ts,
-                    "uptime_ms": (ts - state.start_timestamp_ms).max(0),
-                    "os": std::env::consts::OS,
-                    "arch": std::env::consts::ARCH,
-                    "instance_count": InstanceRepository::list(state.store.as_ref()).len(),
-                }),
-            )
+            let uptime = (ts - state.start_timestamp_ms).max(0);
+            let count = InstanceRepository::list(state.store.as_ref()).len();
+            let snap = state.monitor.sample(ts, uptime, count);
+            ok_json(id, json!(snap))
         }
         "mcsl.monitoring.query" => {
-            let ts = now_ms();
-            ok_json(
-                id,
-                json!({
-                    "samples": [{
-                        "timestamp": ts,
-                        "uptime_ms": (ts - state.start_timestamp_ms).max(0),
-                        "instance_count": InstanceRepository::list(state.store.as_ref()).len(),
-                    }]
-                }),
-            )
+            let since_ms = params.get("since_ms").and_then(Value::as_i64);
+            let limit = params
+                .get("limit")
+                .and_then(Value::as_u64)
+                .map(|v| v as usize)
+                .unwrap_or(60);
+            let mut samples = state.monitor.query(since_ms, limit);
+            if samples.is_empty() {
+                let ts = now_ms();
+                let uptime = (ts - state.start_timestamp_ms).max(0);
+                let count = InstanceRepository::list(state.store.as_ref()).len();
+                samples.push(state.monitor.sample(ts, uptime, count));
+            }
+            ok_json(id, json!({ "samples": samples }))
         }
         "mcsl.system.info.get" => ok_json(
             id,
@@ -2335,6 +2586,10 @@ fn dispatch_request_inner(
                             "snapshot": saved,
                         })),
                     );
+                    state.webhooks.dispatch_event(
+                        "instance.created",
+                        json!({ "instance_id": saved.id, "name": saved.name }),
+                    );
                     ok_json(id, json!({ "instance": saved }))
                 }
                 Err(err) => map_repo_error(id, err),
@@ -2354,7 +2609,22 @@ fn dispatch_request_inner(
                 }
             };
             match state.store.remove(instance_id) {
-                Ok(removed) => ok_json(id, json!({ "instance_id": removed.id })),
+                Ok(removed) => {
+                    state.events.publish(
+                        EventKind::InstanceCatalogChanged,
+                        now_ms(),
+                        WireField::Missing,
+                        WireField::Present(json!({
+                            "version": removed.version,
+                            "operation": "remove",
+                            "instance_id": removed.id,
+                        })),
+                    );
+                    state
+                        .webhooks
+                        .dispatch_event("instance.removed", json!({ "instance_id": removed.id }));
+                    ok_json(id, json!({ "instance_id": removed.id }))
+                }
                 Err(err) => map_repo_error(id, err),
             }
         }
@@ -2409,6 +2679,10 @@ fn dispatch_request_inner(
                         let _ =
                             InstanceRepository::update_cas(state.store.as_ref(), expected, inst);
                     }
+                    state.webhooks.dispatch_event(
+                        "instance.started",
+                        json!({ "instance_id": snap.instance_id, "pid": snap.pid }),
+                    );
                     ok_json(
                         id,
                         json!({
@@ -2453,6 +2727,10 @@ fn dispatch_request_inner(
                         let _ =
                             InstanceRepository::update_cas(state.store.as_ref(), expected, inst);
                     }
+                    state.webhooks.dispatch_event(
+                        "instance.stopped",
+                        json!({ "instance_id": snap.instance_id }),
+                    );
                     ok_json(
                         id,
                         json!({
@@ -3123,5 +3401,66 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(i_exec["result"]["intent"]["executed"], true);
+    }
+
+    #[tokio::test]
+    async fn shutdown_request_triggers_watch_and_monitoring_returns_real_metrics() {
+        let state = DaemonState::new();
+        let mut rx = state.shutdown_tx.subscribe();
+        assert!(!*rx.borrow());
+
+        let mon: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"m1","method":"mcsl.monitoring.current.get","params":{}}"#,
+        ))
+        .unwrap();
+        assert!(mon["result"]["memory_total_bytes"].as_u64().unwrap() > 0);
+        assert!(mon["result"]["process_count"].as_u64().unwrap() > 0);
+
+        let resp: Value = serde_json::from_str(&dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"sd1","method":"mcsl.daemon.shutdown.request","params":{}}"#,
+        ))
+        .unwrap();
+        assert_eq!(resp["result"]["accepted"], true);
+        rx.changed().await.unwrap();
+        assert!(*rx.borrow());
+    }
+
+    #[tokio::test]
+    async fn webhook_dispatch_posts_json_to_listener() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_task = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let _ = sock
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await;
+            req
+        });
+
+        let state = DaemonState::new();
+        state.webhooks.upsert(WebhookRecord {
+            id: Uuid::new_v4(),
+            url: format!("http://{addr}/hook"),
+            events: vec!["instance.created".into()],
+            enabled: true,
+        });
+        let _ = dispatch_text(
+            &state,
+            r#"{"jsonrpc":"2.0","id":"c1","method":"mcsl.instance.create","params":{"name":"hooked"}}"#,
+        );
+
+        let req = tokio::time::timeout(Duration::from_secs(5), server_task)
+            .await
+            .expect("webhook received")
+            .unwrap();
+        assert!(req.starts_with("POST /hook"));
+        assert!(req.contains("instance.created"));
+        assert!(req.contains("hooked"));
     }
 }

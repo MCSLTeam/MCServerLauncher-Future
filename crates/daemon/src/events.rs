@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use mcsl_protocol::event::{EventKind, EventNotification, EventReplayResponse, WireField};
 use serde_json::Value;
+use tokio::sync::broadcast;
 
 /// Default maximum number of recent events retained for `mcsl.event.replay`.
 pub const DEFAULT_EVENT_BUFFER_CAPACITY: usize = 1024;
@@ -15,9 +16,10 @@ struct EventHubInner {
     buffer: VecDeque<EventNotification<Value, Value>>,
 }
 
-/// Thread-safe bounded ring buffer for MFP v2 event publishing and cursor-based replay.
+/// Thread-safe bounded ring buffer + live broadcast hub for MFP v2 events.
 pub struct EventHub {
     inner: Mutex<EventHubInner>,
+    tx: broadcast::Sender<EventNotification<Value, Value>>,
 }
 
 impl Default for EventHub {
@@ -28,13 +30,21 @@ impl Default for EventHub {
 
 impl EventHub {
     pub fn new(capacity: usize) -> Self {
+        let cap = capacity.max(1);
+        let (tx, _rx) = broadcast::channel(cap);
         Self {
             inner: Mutex::new(EventHubInner {
-                capacity: capacity.max(1),
+                capacity: cap,
                 next_sequence: 1,
                 buffer: VecDeque::new(),
             }),
+            tx,
         }
+    }
+
+    /// Subscribe to live events published after this call.
+    pub fn subscribe(&self) -> broadcast::Receiver<EventNotification<Value, Value>> {
+        self.tx.subscribe()
     }
 
     /// Publish an event, assigning the next monotonic `sequence` and cursor.
@@ -55,6 +65,8 @@ impl EventHub {
             guard.buffer.pop_front();
         }
         guard.buffer.push_back(notification.clone());
+        drop(guard);
+        let _ = self.tx.send(notification.clone());
         notification
     }
 
